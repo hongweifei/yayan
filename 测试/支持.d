@@ -1,0 +1,199 @@
+module 支持;
+
+import std.algorithm : canFind;
+import std.array : join, split;
+import std.file : exists, getcwd, mkdirRecurse, rmdirRecurse, write;
+import std.path : buildPath, dirName;
+import std.process : Config, execute;
+import std.stdio : writeln;
+import std.string : replace, splitLines;
+
+version (Windows)
+    enum 后缀 = ".exe";
+else
+    enum 后缀 = "";
+
+string 项目根;
+string 雅言;
+string 临时;
+
+struct 结果
+{
+    int 码;
+    string 输出;
+    bool 成功;
+    string 源;
+    string 可执行;
+}
+
+int 通过;
+int 失败;
+
+bool 初始化测试环境()
+{
+    项目根 = getcwd();
+    雅言 = buildPath(项目根, "构建", "雅言" ~ 后缀);
+    临时 = buildPath(项目根, "构建", "测试", "临时");
+    mkdirRecurse(buildPath(项目根, "构建", "测试"));
+    if (临时.exists)
+    {
+        rmdirRecurse(临时);
+    }
+    mkdirRecurse(临时);
+
+    auto 构建 = 执行(["dub", "build", "--build=release"], 项目根);
+    if (构建.码 != 0)
+    {
+        writeln("构建雅言失败：", 构建.输出);
+        return false;
+    }
+    return 雅言.exists;
+}
+
+void 断言(bool 条件, string 说明)
+{
+    if (条件)
+    {
+        通过++;
+    }
+    else
+    {
+        失败++;
+        writeln("失败：", 说明);
+    }
+}
+
+string[] 行(结果 值)
+{
+    return 值.输出.splitLines();
+}
+
+string 文本(结果 值)
+{
+    return 值.输出.splitLines().join("\n");
+}
+
+结果 执行(string[] 参数, string 目录 = "")
+{
+    const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
+    const 结果值 = execute(参数, null, Config.none, size_t.max, 工作目录);
+    return 结果(结果值.status, 结果值.output, false, "", "");
+}
+
+结果 运行程序(string 可执行)
+{
+    if (!可执行.exists)
+    {
+        return 结果(127, "找不到可执行文件：" ~ 可执行, false, "", 可执行);
+    }
+    const 结果值 = execute([可执行], null, Config.none, size_t.max, 项目根);
+    return 结果(结果值.status, 结果值.output, false, "", 可执行);
+}
+
+结果 运行项目(string 目录, string 命令, string[] 参数 = [])
+{
+    return 执行([雅言, 命令] ~ 参数, 目录);
+}
+
+string 写源(string 名, string 内容, bool 带BOM = false)
+{
+    const 路径 = buildPath(临时, 名 ~ ".雅");
+    write(路径, (带BOM ? "\uFEFF" : "") ~ 内容);
+    return 路径;
+}
+
+void 写文本(string 路径, string 内容)
+{
+    const 目录 = 路径.dirName;
+    if (!目录.exists)
+    {
+        mkdirRecurse(目录);
+    }
+    write(路径, 内容);
+}
+
+结果 编译源(string 名, string 内容, bool 带BOM = false, string 语言 = "中文")
+{
+    const 源 = 写源(名, 内容, 带BOM);
+    const 可执行 = buildPath(临时, 名 ~ 后缀);
+    auto 参数 = ["编译", 源, "-o", 可执行];
+    if (语言 != "中文")
+    {
+        参数 ~= ["--语言", 语言];
+    }
+    auto 值 = 执行([雅言] ~ 参数);
+    值.源 = 源;
+    值.可执行 = 可执行;
+    return 值;
+}
+
+结果 运行示例(string 名)
+{
+    const 可执行 = buildPath(项目根, "构建", "测试", 名 ~ 后缀);
+    const 源 = buildPath(项目根, "示例", 名 ~ ".雅");
+    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行]);
+    if (编译.码 != 0)
+    {
+        return 结果(编译.码, 编译.输出, false, 源, 可执行);
+    }
+    const 运行 = 运行程序(可执行);
+    return 结果(运行.码, 运行.输出, true, 源, 可执行);
+}
+
+结果 运行用例(string 名)
+{
+    const 可执行 = buildPath(项目根, "构建", "测试", "用例_" ~ 名 ~ 后缀);
+    const 源 = buildPath(项目根, "测试", "用例", 名 ~ ".雅");
+    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行]);
+    if (编译.码 != 0)
+    {
+        return 结果(编译.码, 编译.输出, false, 源, 可执行);
+    }
+    const 运行 = 运行程序(可执行);
+    return 结果(运行.码, 运行.输出, true, 源, 可执行);
+}
+
+void 验证输出(string 名, string 源码, string 期望, string 说明, string 语言 = "中文")
+{
+    auto 编译 = 编译源(名, 源码, false, 语言);
+    auto 运行 = 运行程序(编译.可执行);
+    断言(编译.码 == 0 && 运行.码 == 0 && 文本(运行) == 期望, 说明);
+}
+
+void 验证逗号输出(string 名, string 源码, string 期望, string 说明, string 语言 = "中文")
+{
+    auto 编译 = 编译源(名, 源码, false, 语言);
+    auto 运行 = 运行程序(编译.可执行);
+    断言(编译.码 == 0 && 运行.码 == 0 && 行(运行).join(",") == 期望, 说明);
+}
+
+void 验证语言输出(string 名, string 源码, string 语言, string 期望, string 说明)
+{
+    验证逗号输出(名, 源码, 期望, 说明, 语言);
+}
+
+void 验证错误(string 名, string 源码, string 片段, string 说明, string 语言 = "中文")
+{
+    验证错误(名, 源码, [片段], 说明, 语言);
+}
+
+void 验证错误(string 名, string 源码, string[] 片段, string 说明, string 语言 = "中文")
+{
+    auto 编译 = 编译源(名, 源码, false, 语言);
+    bool 符合 = 编译.码 == 1;
+    foreach (片段文本; 片段)
+    {
+        符合 = 符合 && 编译.输出.canFind(片段文本);
+    }
+    断言(符合, 说明);
+}
+
+size_t 出现次数(string 源文本, string 子)
+{
+    return 源文本.split(子).length - 1;
+}
+
+string 无换行(string 源文本)
+{
+    return 源文本.replace("\r", "").replace("\n", "");
+}

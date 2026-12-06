@@ -1,0 +1,106 @@
+module 套件.命令行;
+
+import std.algorithm : all, canFind;
+import std.file : exists, readText;
+import std.json : parseJSON;
+import std.path : buildPath;
+import std.string : strip;
+
+import 支持;
+
+void 测试命令行()
+{
+    auto 版本输出 = 执行([雅言, "版本"]);
+    断言(版本输出.码 == 0 && 版本输出.输出.strip() == "雅言编译器 0.9", "命令行：版本号应为 0.9");
+
+    auto 帮助输出 = 执行([雅言, "帮助"]);
+    const 帮助文本 = 帮助输出.输出;
+    断言(帮助输出.码 == 0 &&
+         ["编译", "构建", "运行", "测试", "清理", "新建", "检查", "转译", "语法树"].all!(命令 => 帮助文本.canFind(命令)),
+         "命令行：帮助应列出主要命令");
+
+    auto 检查输出 = 执行([雅言, "检查", buildPath(项目根, "示例", "你好.雅")]);
+    断言(检查输出.码 == 0 && 检查输出.输出.canFind("检查通过"), "命令行：检查应完成类型检查");
+
+    auto 检查JSON = 执行([雅言, "检查", buildPath(项目根, "示例", "你好.雅"), "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(检查JSON.输出);
+        断言(检查JSON.码 == 0 && 对象["ok"].get!bool && 对象["diagnostics"].array.length == 0,
+             "命令行：检查应输出 JSON 成功结果");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：检查应输出 JSON 成功结果");
+    }
+
+    const 检查错误源 = 写源("检查错误", `设甲（数）为“文”。` ~ "\n");
+    auto 检查错误 = 执行([雅言, "检查", 检查错误源]);
+    断言(检查错误.码 != 0 && 检查错误.输出.canFind("类型不匹配"), "命令行：检查应报告类型错误");
+
+    auto 检查错误JSON = 执行([雅言, "检查", 检查错误源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(检查错误JSON.输出);
+        auto 诊断 = 对象["diagnostics"][0];
+        断言(检查错误JSON.码 != 0 && !对象["ok"].get!bool &&
+             诊断["line"].get!int == 1 && 诊断["column"].get!int >= 1 &&
+             诊断["message"].get!string.canFind("类型不匹配"),
+             "命令行：检查错误应输出 JSON 诊断");
+        断言(诊断["code"].get!string == "Y3001" && 诊断["severity"].get!string == "error",
+             "命令行：JSON 诊断应带有稳定的类型错误代码与严重级别");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：检查错误应输出 JSON 诊断");
+        断言(false, "命令行：JSON 诊断应带有稳定的类型错误代码与严重级别");
+    }
+
+    const 词法错误源 = 写源("诊断代码词法", `设甲为@。` ~ "\n");
+    auto 词法错误JSON = 执行([雅言, "检查", 词法错误源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(词法错误JSON.输出);
+        断言(词法错误JSON.码 != 0 && 对象["diagnostics"][0]["code"].get!string == "Y1001",
+             "命令行：词法错误应使用 Y1001");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：词法错误应使用 Y1001");
+    }
+
+    const 语法错误源 = 写源("诊断代码语法", `设甲为。` ~ "\n");
+    auto 语法错误JSON = 执行([雅言, "检查", 语法错误源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(语法错误JSON.输出);
+        断言(语法错误JSON.码 != 0 && 对象["diagnostics"][0]["code"].get!string == "Y2001",
+             "命令行：语法错误应使用 Y2001");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：语法错误应使用 Y2001");
+    }
+
+    foreach (名; ["语法总览", "英文", "日文", "伪中国语"])
+    {
+        const 源 = buildPath(项目根, "示例", 名 ~ ".雅");
+        const 快照 = buildPath(项目根, "测试", "一致性", "快照", 名 ~ ".json");
+        const 实际 = 执行([雅言, "语法树", 源]);
+        const 期望 = readText(快照);
+        断言(实际.码 == 0 && 实际.输出.strip == 期望.strip, "一致性：" ~ 名 ~ " 的 AST 应与快照一致");
+    }
+
+    const 默认源 = 写源("默认输出", `输出“默认”。` ~ "\n");
+    const 默认程序 = buildPath(临时, "默认输出" ~ 后缀);
+    const 默认编译 = 执行([雅言, "编译", 默认源]);
+    断言(默认编译.码 == 0 && 默认程序.exists, "命令行：默认输出应使用平台后缀");
+    const 默认运行 = 运行程序(默认程序);
+    断言(默认运行.码 == 0 && 无换行(默认运行.输出) == "默认", "命令行：默认输出程序应可运行");
+
+    const 转译源 = 写源("转译", `输出“译”。` ~ "\n");
+    const 转译文件 = buildPath(临时, "转译.c");
+    const 转译日志 = 执行([雅言, "转译", 转译源, "-o", 转译文件]);
+    断言(转译日志.码 == 0 && 转译文件.exists && readText(转译文件).canFind("int main"),
+         "命令行：转译应生成包含主函数的 C 源码");
+}

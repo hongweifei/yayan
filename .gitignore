@@ -8,8 +8,9 @@
 *.ilk
 *.exp
 
-# 构建时生成的运行库模块
-/源/后端/C/运行库.d
+# DUB 缓存
+/.dub/
+dub.selections.json
 
 # 编辑器与系统文件
 .vscode/

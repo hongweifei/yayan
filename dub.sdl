@@ -1,0 +1,28 @@
+name "yayan"
+description "雅言编译器"
+
+configuration "application" {
+    targetType "executable"
+    targetName "雅言"
+    targetPath "构建"
+    sourcePaths "源"
+    mainSourceFile "源/主程序.d"
+    stringImportPaths "运行库"
+}
+
+configuration "unittest" {
+    targetType "executable"
+    targetName "雅言测试"
+    targetPath "构建/测试"
+    sourcePaths "测试"
+    importPaths "测试"
+    mainSourceFile "测试/主程序.d"
+}
+
+configuration "更新快照" {
+    targetType "executable"
+    targetName "更新快照"
+    targetPath "构建/测试"
+    sourcePaths "测试/工具"
+    mainSourceFile "测试/工具/更新快照.d"
+}
