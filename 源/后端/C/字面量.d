@@ -12,6 +12,15 @@ string 双精度字面量(double 值)
     return format("%.17g", 值);
 }
 
+/// 把三十二位整数写成 C 的整数字面量。最小整数用两个常量相减，避免
+/// 编译器把绝对值部分当成超出 int 范围的无符号常量。
+string 整数字面量(int 值)
+{
+    if (值 == int.min)
+        return "(-2147483647 - 1)";
+    return format("%d", 值);
+}
+
 /// 把 UTF-8 文本写成 C 字符串字面量，非可打印字节使用三位八进制转义。
 string C字符串(string s)
 {

@@ -9,7 +9,7 @@ import 后端.C.生成基础;
 import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语法.语法树;
 import 语言.内置;
-import 语言.类型 : 映射类型, 枚举类型;
+import 语言.类型 : 数类型, 整数类型, 字节类型, 映射类型, 枚举类型;
 
 /// 表达式生成：字面量、名称、一元、二元、调用、表字面与短路运算。
 abstract class C表达式生成器 : C生成基础, 节点访问者
@@ -27,7 +27,12 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
     void 访问字面数(ref 节点 n)
     {
-        求值结果 = "yy_num(" ~ 双精度字面量(n.数) ~ ")";
+        if (n.类型 == 整数类型)
+            求值结果 = "yy_int(" ~ 整数字面量(cast(int) n.数) ~ ")";
+        else if (n.类型 == 字节类型)
+            求值结果 = "yy_byte(" ~ 整数字面量(cast(int) n.数) ~ ")";
+        else
+            求值结果 = "yy_num(" ~ 双精度字面量(n.数) ~ ")";
     }
 
     void 访问字面文(ref 节点 n)
@@ -56,7 +61,15 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
     void 访问一元(ref 节点 n)
     {
         auto a = 求值(*当前缓冲, n.子[0]);
-        auto 调 = n.名 == "负" ? "yy_neg" : "yy_not";
+        string 调;
+        switch (n.名)
+        {
+            case "负": 调 = "yy_neg"; break;
+            case "取反": 调 = "yy_bit_not"; break;
+            default: 调 = "yy_not"; break;
+        }
+        if (n.名 == "负" && n.类型 == 数类型)
+            a = "yy_num_value(" ~ a ~ ")";
         求值结果 = 临时值(*当前缓冲, 调 ~ "(" ~ a ~ ")");
     }
 
@@ -232,6 +245,15 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
         auto 左 = 求值(b, n.子[0]);
         auto 右 = 求值(b, n.子[1]);
 
+        bool 数上下文 = n.类型 == 数类型 &&
+            (n.名 == "加" || n.名 == "减" || n.名 == "乘" ||
+             n.名 == "除" || n.名 == "余" || n.名 == "幂");
+        if (数上下文)
+        {
+            左 = "yy_num_value(" ~ 左 ~ ")";
+            右 = "yy_num_value(" ~ 右 ~ ")";
+        }
+
         string 调;
         switch (n.名)
         {
@@ -247,6 +269,11 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             case "小于等于": 调 = "yy_le"; break;
             case "等于": 调 = "yy_eq"; break;
             case "不等于": 调 = "yy_ne"; break;
+            case "按位与": 调 = "yy_bit_and"; break;
+            case "按位或": 调 = "yy_bit_or"; break;
+            case "按位异或": 调 = "yy_bit_xor"; break;
+            case "左移": 调 = "yy_shift_left"; break;
+            case "右移": 调 = "yy_shift_right"; break;
             default:
                 throw new Exception("内部错误：未知运算“" ~ n.名 ~ "”。");
         }
