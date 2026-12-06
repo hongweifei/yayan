@@ -8,7 +8,8 @@ import std.string : split;
 import 基础.诊断;
 import 前端.词法.词法单元;
 import 前端.词法.扫描器;
-import 前端.词法.连接词;
+import 前端.语言.配置;
+import 前端.语言.目录;
 import 前端.语法.编译状态;
 import 语言.内置;
 
@@ -16,6 +17,7 @@ import 语言.内置;
 class 分析基础
 {
     protected 词法器 词法;
+    protected 语言配置 语言;
     protected 词[] 缓冲;
     protected bool[string][] 变量域;
     protected 编译上下文 上下文;
@@ -32,9 +34,15 @@ class 分析基础
     protected string 上一结束符;
 
     this(string 文本, string 文件, 编译上下文 上下文, string[] 导入链,
-        string 命名空间 = "")
+        string 命名空间 = "", 语言配置 语言 = 语言配置.init)
     {
-        this.词法 = new 词法器(文本);
+        auto 配置 = 语言;
+        if (配置.名.length == 0)
+            配置 = 上下文.语言;
+        if (配置.名.length == 0)
+            配置 = 取语言配置("中文");
+        this.语言 = 配置;
+        this.词法 = new 词法器(文本, 配置);
         this.文件 = 文件;
         this.上下文 = 上下文;
         this.导入链 = 导入链;
@@ -156,7 +164,7 @@ class 分析基础
     /// 判断两个相邻词是否构成语句开头的篇章连接词。
     protected bool 是连接词起句(词 首, 词 次)
     {
-        return 首.类 == 词类.标识 && 是连接词(首.文) &&
+        return 首.类 == 词类.标识 && 词法.是连接词(首.文) &&
                次.类 == 词类.标点 && 次.文 == "，";
     }
 
@@ -164,7 +172,7 @@ class 分析基础
     /// 它只影响阅读，不进入语法树。
     protected void 跳过连接词()
     {
-        while (看().类 == 词类.标识 && 是连接词(看().文) &&
+        while (看().类 == 词类.标识 && 词法.是连接词(看().文) &&
                是连接词起句(看(), 看(1)))
         {
             取();

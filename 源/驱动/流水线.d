@@ -45,7 +45,7 @@ private void 清理临时C(bool 临时, string C文件)
 }
 
 int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false,
-    string[][string] 包搜索路径 = null)
+    string[][string] 包搜索路径 = null, string 语言 = "中文")
 {
     if (!exists(源文件))
     {
@@ -53,7 +53,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
         return 1;
     }
 
-    auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径);
+    auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言);
     auto C源 = (new C生成器).生成(树, 运行库源);
 
     auto 输出目录 = dirName(输出);
@@ -115,7 +115,7 @@ int 命令编译(string[] 参数)
 {
     auto o = 解析选项(参数);
     auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
-    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C);
+    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言);
 }
 
 int 命令转译(string[] 参数)
@@ -126,7 +126,7 @@ int 命令转译(string[] 参数)
         stderr.writeln("找不到源文件：" ~ o.源文件);
         return 1;
     }
-    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件));
+    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
     auto C源 = (new C生成器).生成(树, 运行库源);
     auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "c");
     try
@@ -145,7 +145,7 @@ int 命令语法树(string[] 参数)
         stderr.writeln("找不到源文件：" ~ o.源文件);
         return 1;
     }
-    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), false);
+    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), false, null, o.语言);
     writeln(转JSON(树));
     return 0;
 }
