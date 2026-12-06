@@ -18,5 +18,7 @@ import std.conv : to;
     配置.连接词 = 连接词表.dup;
     foreach (dchar c; 标点集)
         配置.标点[c] = c.to!string;
+    配置.标点['{'] = "｛";
+    配置.标点['}'] = "｝";
     return 配置;
 }
