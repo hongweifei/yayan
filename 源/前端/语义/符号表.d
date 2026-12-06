@@ -13,6 +13,16 @@ enum 符号种类 : ubyte
     函数
 }
 
+/// 一条记录类型定义。字段顺序决定记录值的表布局。
+struct 记录定义
+{
+    string 名;
+    string[] 字段名;
+    string[] 字段类型;
+    int 行;
+    int 列;
+}
+
 /// 一个已声明的名称。语法树只保存编号，类型状态统一保存在符号表。
 struct 符号
 {
@@ -34,6 +44,39 @@ class 符号表
 {
     private 符号[] 全部;
     private int[string] 函数索引;
+    private 记录定义[string] 记录表;
+    private string[] 记录顺序;
+
+    /// 登记记录类型；名称已存在时返回 false。
+    bool 添加记录(记录定义 定义)
+    {
+        if (定义.名 in 记录表)
+            return false;
+        记录表[定义.名] = 定义;
+        记录顺序 ~= 定义.名;
+        return true;
+    }
+
+    /// 按登记顺序返回全部记录类型定义。
+    记录定义[] 全部记录()
+    {
+        记录定义[] 结果;
+        结果.reserve(记录顺序.length);
+        foreach (名; 记录顺序)
+            结果 ~= 记录表[名];
+        return 结果;
+    }
+
+    /// 读取记录类型定义。
+    bool 取记录(string 名, out 记录定义 定义)
+    {
+        if (名 in 记录表)
+        {
+            定义 = 记录表[名];
+            return true;
+        }
+        return false;
+    }
 
     int 添加变量(string 名, string 类型, 符号种类 种类, int 行, int 列)
     {

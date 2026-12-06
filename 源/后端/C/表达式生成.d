@@ -1,6 +1,7 @@
 module 后端.C.表达式生成;
 
 import std.array : appender, Appender;
+import std.algorithm.searching : canFind;
 import std.conv : to;
 
 import 后端.C.字面量;
@@ -65,6 +66,26 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
     void 访问调用(ref 节点 n)
     {
+        if (n.名 == "取字段")
+        {
+            if (n.字段序号 <= 0)
+                throw new Exception("内部错误：取字段缺少字段序号。");
+            auto 记录 = 求值(*当前缓冲, n.子[0]);
+            求值结果 = 临时值(*当前缓冲, "yy_arr_at_int(" ~ 记录 ~ ", " ~
+                to!string(n.字段序号 - 1) ~ ")");
+            return;
+        }
+        if (n.名 == "置字段")
+        {
+            if (n.字段序号 <= 0)
+                throw new Exception("内部错误：置字段缺少字段序号。");
+            auto 记录 = 求值(*当前缓冲, n.子[0]);
+            auto 值 = 求值(*当前缓冲, n.子[2]);
+            求值结果 = 临时值(*当前缓冲,
+                "yy_call(\"置项\", (yy_value[]){ " ~ 记录 ~ ", yy_num(" ~
+                to!string(n.字段序号) ~ "), " ~ 值 ~ " }, 3)");
+            return;
+        }
         string[] 实参;
         foreach (a; n.子)
             实参 ~= 求值(*当前缓冲, a);
@@ -106,13 +127,23 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
     void 访问表字面(ref 节点 n)
     {
-        auto t = 临时值(*当前缓冲, "yy_arr_new()");
+        string 构造 = "yy_arr_new()";
+        if (n.类型.length > 0)
+        {
+            auto 记录名 = n.类型.canFind("{") ? "记录" : n.类型;
+            构造 = "yy_arr_new_record(" ~ C字符串(记录名) ~ ")";
+        }
+        auto t = 临时值(*当前缓冲, 构造);
         foreach (a; n.子)
         {
             auto v = 求值(*当前缓冲, a);
             发射(*当前缓冲, "yy_arr_push(" ~ t ~ ", " ~ v ~ ");");
         }
         求值结果 = t;
+    }
+
+    void 访问记录定义(ref 节点 n)
+    {
     }
 
     protected string 求二元(ref Appender!string b, ref 节点 n)

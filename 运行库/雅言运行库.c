@@ -53,6 +53,7 @@ struct yy_array
     int len;
     int cap;
     yy_value *items;
+    const char *record_name;
 };
 
 struct yy_value
@@ -125,7 +126,10 @@ static const char *yy_type_name(const yy_value *v)
         case YY_SHU: return "数";
         case YY_WEN: return "文";
         case YY_ZHENWEI: return "真伪";
-        case YY_BIAO: return "表";
+        case YY_BIAO:
+            if (v->array && v->array->record_name && v->array->record_name[0])
+                return v->array->record_name;
+            return "表";
         default: return "未知";
     }
 }
@@ -448,7 +452,13 @@ static yy_value yy_to_text(yy_value v)
             if (yy_text_depth >= 64)
                 yy_error("表的嵌套过深。");
             yy_text_stack[yy_text_depth++] = v.array;
-            yy_buf_put(&b, "表：");
+            if (v.array->record_name && v.array->record_name[0])
+            {
+                yy_buf_put(&b, v.array->record_name);
+                yy_buf_put(&b, "：");
+            }
+            else
+                yy_buf_put(&b, "表：");
             for (i = 0; i < v.array->len; i++)
             {
                 yy_value item;
@@ -672,10 +682,18 @@ yy_value yy_arr_new(void)
     a->len = 0;
     a->cap = 0;
     a->items = NULL;
+    a->record_name = NULL;
     v.kind = YY_BIAO;
     v.array = a;
     v.owner = &a->h;
     yy_live_arrays++;
+    return v;
+}
+
+yy_value yy_arr_new_record(const char *record_name)
+{
+    yy_value v = yy_arr_new();
+    v.array->record_name = record_name;
     return v;
 }
 

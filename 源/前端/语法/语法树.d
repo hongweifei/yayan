@@ -26,7 +26,8 @@ enum 节点类 : ubyte
     一元,
     二元,
     调用,
-    表字面
+    表字面,
+    记录定义
 }
 
 private immutable string[] 类别名 =
@@ -55,6 +56,7 @@ private immutable string[] 类别名 =
     "二元",
     "调用",
     "表字面",
+    "记录定义",
 ];
 
 string 类名(节点类 类)
@@ -75,6 +77,8 @@ struct 节点
     /// 函数定义中与“名表”平行的参数符号编号。
     int[] 参数符号;
     string 类型;
+    /// 记录字段访问在记录布局中的序号，从 1 开始；0 表示不是字段访问。
+    int 字段序号;
     double 数;
     string 文;
     bool 布尔;

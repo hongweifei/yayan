@@ -30,6 +30,7 @@ interface 节点访问者
     void 访问二元(ref 节点 n);
     void 访问调用(ref 节点 n);
     void 访问表字面(ref 节点 n);
+    void 访问记录定义(ref 节点 n);
 }
 
 void 接受(ref 节点 n, 节点访问者 访问者)
@@ -60,5 +61,6 @@ void 接受(ref 节点 n, 节点访问者 访问者)
         case 节点类.二元: 访问者.访问二元(n); break;
         case 节点类.调用: 访问者.访问调用(n); break;
         case 节点类.表字面: 访问者.访问表字面(n); break;
+        case 节点类.记录定义: 访问者.访问记录定义(n); break;
     }
 }
