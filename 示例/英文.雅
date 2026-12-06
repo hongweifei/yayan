@@ -3,6 +3,7 @@
 function square(a):
     return a * a.
 let total = 0.
+let numbers (table(number)) = table: 1, 2.
 for i from 1 to 3:
     set total = total + i.
 print total.
