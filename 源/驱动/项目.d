@@ -1,6 +1,6 @@
 module 驱动.项目;
 
-import std.algorithm.searching : startsWith;
+import std.algorithm.searching : canFind, startsWith;
 import std.algorithm.sorting : sort;
 import std.digest : toHexString;
 import std.digest.sha : SHA256;
@@ -169,6 +169,12 @@ private string[] 取字符串数组(JSONValue[string] 对象, string 键)
         auto 依赖对象 = 取对象(根对象["依赖"], "依赖");
         foreach (名, 值; 依赖对象)
         {
+            if (名.length == 0)
+                throw new Exception("项目清单：依赖名不能为空。");
+            if (名.canFind("·"))
+                throw new Exception("项目清单：依赖名“" ~ 名 ~ "”不能包含“·”。");
+            if (名 == 项目.名称)
+                throw new Exception("项目清单：依赖名不能与项目名相同。");
             if (值.type != JSONType.string)
                 throw new Exception("项目清单：依赖“" ~ 名 ~ "”的路径应为字符串。");
             auto 路径 = 绝对路径(项目.根目录, 值.str);
@@ -209,6 +215,30 @@ string[] 项目模块路径(项目配置 项目)
     foreach (名, 依赖路径; 项目.依赖)
         路径 ~= 依赖路径;
     return 路径;
+}
+
+/// 项目自身模块路径：项目根与清单中的模块路径。
+string[] 项目自身模块路径(项目配置 项目)
+{
+    string[] 路径;
+    路径 ~= 项目.根目录;
+    路径 ~= 项目.模块路径;
+    return 路径;
+}
+
+/// 包搜索路径：项目名指项目自身，依赖名指依赖目录及其源目录、模块目录。
+string[][string] 项目包搜索路径(项目配置 项目)
+{
+    string[][string] 包路径;
+    if (!项目.名称.canFind("·"))
+        包路径[项目.名称] = 项目自身模块路径(项目);
+    foreach (名, 依赖路径; 项目.依赖)
+    {
+        包路径[名] ~= 依赖路径;
+        包路径[名] ~= buildPath(依赖路径, "源");
+        包路径[名] ~= buildPath(依赖路径, "模块");
+    }
+    return 包路径;
 }
 
 private void 加入文本(ref SHA256 哈希, string 文本)

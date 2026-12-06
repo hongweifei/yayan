@@ -1,8 +1,10 @@
 module 前端.语法.顶层;
 
 import std.algorithm.searching : canFind;
+import std.array : join;
 import std.file : exists, readText;
-import std.path : absolutePath, buildNormalizedPath, buildPath, dirName;
+import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, dirSeparator;
+import std.string : split;
 
 import 基础.诊断;
 import 前端.词法.词法单元;
@@ -57,13 +59,33 @@ class 顶层分析器 : 语句分析器
         if (遇标("。") || 遇标("；") || 遇标("？") || 遇标("！"))
             取();
 
-        string 路径;
+        auto 段 = 拆分模块名(名, 引词.行, 引词.列);
+        string 相对;
         string[] 候选;
-        候选 ~= 文件.dirName;
-        候选 ~= 上下文.搜索路径;
-        foreach (d; 候选)
+        bool 已知包 = false;
+
+        if (段.length > 1)
         {
-            auto p = buildPath(d, 名 ~ ".雅");
+            auto 包名 = 段[0];
+            if (包名 in 上下文.包搜索路径)
+            {
+                已知包 = true;
+                相对 = 模块文件路径(段[1 .. $]);
+                foreach (目录; 上下文.包搜索路径[包名])
+                    候选 ~= 目录;
+            }
+        }
+        if (!已知包)
+        {
+            相对 = 模块文件路径(段);
+            候选 ~= 文件.dirName;
+            候选 ~= 上下文.搜索路径;
+        }
+
+        string 路径;
+        foreach (目录; 候选)
+        {
+            auto p = buildPath(目录, 相对);
             if (exists(p))
             {
                 路径 = p;
@@ -99,6 +121,25 @@ class 顶层分析器 : 语句分析器
             }
             词法.登记名(f.名);
         }
+    }
+
+    /// 把书名号中的模块名拆成包名与路径段。间隔号“·”对应目录分隔。
+    private string[] 拆分模块名(string 名, int 行, int 列)
+    {
+        auto 段 = 名.split("·");
+        foreach (段名; 段)
+        {
+            if (段名.length == 0)
+                抛错(行, 列, "模块名《" ~ 名 ~ "》中“·”两侧应写名称。");
+            if (段名 == "." || 段名 == ".." || 段名.canFind('/') || 段名.canFind('\\'))
+                抛错(行, 列, "模块名《" ~ 名 ~ "》含有非法路径片段“" ~ 段名 ~ "”。");
+        }
+        return 段;
+    }
+
+    private string 模块文件路径(string[] 段)
+    {
+        return 段.join(dirSeparator) ~ ".雅";
     }
 
     // 函数

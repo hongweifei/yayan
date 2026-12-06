@@ -44,7 +44,8 @@ private void 清理临时C(bool 临时, string C文件)
     }
 }
 
-int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false)
+int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false,
+    string[][string] 包搜索路径 = null)
 {
     if (!exists(源文件))
     {
@@ -52,7 +53,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
         return 1;
     }
 
-    auto 树 = 分析源文件(源文件, 模块路径);
+    auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径);
     auto C源 = (new C生成器).生成(树, 运行库源);
 
     auto 输出目录 = dirName(输出);

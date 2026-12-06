@@ -112,7 +112,7 @@ function 运行项目([string]$目录, [string]$命令, [string[]]$参数 = @())
 }
 
 $版本输出 = @(& $雅言 版本 2>&1)
-断言 ($LASTEXITCODE -eq 0 -and (($版本输出 -join "`n").Trim()) -eq "雅言编译器 0.2") "命令行：版本号应为 0.2"
+断言 ($LASTEXITCODE -eq 0 -and (($版本输出 -join "`n").Trim()) -eq "雅言编译器 0.3") "命令行：版本号应为 0.3"
 
 $帮助输出 = @(& $雅言 帮助 2>&1)
 $帮助文本 = $帮助输出 -join "`n"
@@ -204,6 +204,108 @@ $项目清理 = 运行项目 $示例项目 "清理"
 断言 ($项目清理.码 -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $示例项目 "构建"))) "项目：清理应删除构建目录"
 $重复新建 = 运行项目 $项目区 "新建" -参数 @("示例")
 断言 ($重复新建.码 -ne 0 -and (($重复新建.输出 -join "`n") -match "不是空目录")) "项目：新建应拒绝覆盖已有项目"
+
+# 包路径
+
+$包根 = Join-Path $临时 "包路径"
+$包主 = Join-Path $包根 "主项目"
+$工具包 = Join-Path $包根 "工具包"
+$另包 = Join-Path $包根 "另包"
+New-Item -ItemType Directory -Path (Join-Path $包主 "源") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $工具包 "子包") -Force | Out-Null
+New-Item -ItemType Directory -Path $另包 -Force | Out-Null
+写文本 (Join-Path $工具包 "文本.雅") @'
+设函数文本问候，返回“来自工具包”。
+'@
+写文本 (Join-Path (Join-Path $工具包 "子包") "格式.雅") @'
+设函数加框，取甲（文），返回“【”加甲加“】”。
+'@
+写文本 (Join-Path $另包 "文本.雅") @'
+设函数另包问候，返回“来自另包”。
+'@
+写文本 (Join-Path (Join-Path $包主 "源") "主程序.雅") @'
+引《工具·文本》。
+引《工具·子包·格式》。
+引《另包·文本》。
+
+输出求文本问候。
+输出以“雅言”求加框。
+输出求另包问候。
+'@
+写文本 (Join-Path $包主 "项目.json") @'
+{
+  "项目": { "名称": "主项目", "入口": "源/主程序.雅" },
+  "依赖": { "工具": "../工具包", "另包": "../另包" }
+}
+'@
+$包构建 = 运行项目 $包主 "构建"
+$包运行 = 运行项目 $包主 "运行"
+$包输出 = $包运行.输出 -join "`n"
+断言 ($包构建.码 -eq 0 -and $包运行.码 -eq 0 -and $包输出 -match "来自工具包" -and $包输出 -match "【雅言】" -and $包输出 -match "来自另包") "包路径：应加载包限定模块、嵌套路径与同名模块"
+
+$典籍主 = Join-Path $包根 "典籍"
+$论语包 = Join-Path $包根 "论语"
+$三国志包 = Join-Path $包根 "三国志"
+New-Item -ItemType Directory -Path (Join-Path $典籍主 "源") -Force | Out-Null
+New-Item -ItemType Directory -Path $论语包 -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $三国志包 "蜀志") -Force | Out-Null
+写文本 (Join-Path $论语包 "里仁.雅") @'
+设函数里仁，返回“里仁篇”。
+'@
+写文本 (Join-Path (Join-Path $三国志包 "蜀志") "诸葛亮传.雅") @'
+设函数诸葛亮传，返回“诸葛亮传”。
+'@
+写文本 (Join-Path (Join-Path $典籍主 "源") "主程序.雅") @'
+引《论语·里仁》。
+引《三国志·蜀志·诸葛亮传》。
+
+输出求里仁。
+输出求诸葛亮传。
+'@
+写文本 (Join-Path $典籍主 "项目.json") @'
+{
+  "项目": { "名称": "典籍", "入口": "源/主程序.雅" },
+  "依赖": { "论语": "../论语", "三国志": "../三国志" }
+}
+'@
+$典籍构建 = 运行项目 $典籍主 "构建"
+$典籍运行 = 运行项目 $典籍主 "运行"
+$典籍输出 = $典籍运行.输出 -join "`n"
+断言 ($典籍构建.码 -eq 0 -and $典籍运行.码 -eq 0 -and $典籍输出 -match "里仁篇" -and $典籍输出 -match "诸葛亮传") "包路径：应支持典籍式的包名与嵌套篇名"
+
+New-Item -ItemType Directory -Path (Join-Path $包主 "模块") -Force | Out-Null
+写文本 (Join-Path (Join-Path $包主 "模块") "工具.雅") @'
+设函数项目问候，返回“来自项目包”。
+'@
+写文本 (Join-Path (Join-Path $包主 "源") "主程序.雅") @'
+引《主项目·工具》。
+
+输出求项目问候。
+'@
+$项目包构建 = 运行项目 $包主 "构建" -参数 @("--强制")
+$项目包运行 = 运行项目 $包主 "运行"
+断言 ($项目包构建.码 -eq 0 -and $项目包运行.码 -eq 0 -and (($项目包运行.输出 -join "`n") -match "来自项目包")) "包路径：项目名应能限定自身模块"
+
+New-Item -ItemType Directory -Path (Join-Path (Join-Path $包主 "模块") "子包") -Force | Out-Null
+写文本 (Join-Path (Join-Path (Join-Path $包主 "模块") "子包") "工具.雅") @'
+设函数子包问候，返回“来自子目录”。
+'@
+写文本 (Join-Path (Join-Path $包主 "源") "主程序.雅") @'
+引《子包·工具》。
+
+输出求子包问候。
+'@
+$子包构建 = 运行项目 $包主 "构建" -参数 @("--强制")
+$子包运行 = 运行项目 $包主 "运行"
+断言 ($子包构建.码 -eq 0 -and $子包运行.码 -eq 0 -and (($子包运行.输出 -join "`n") -match "来自子目录")) "包路径：未登记包名应按搜索目录解析"
+
+写文本 (Join-Path (Join-Path $包主 "源") "主程序.雅") @'
+引《工具··文本》。
+
+输出“不应到达”。
+'@
+$间隔错误 = 运行项目 $包主 "构建" -参数 @("--强制")
+断言 ($间隔错误.码 -eq 1 -and (($间隔错误.输出 -join "`n") -match "·.*两侧应写名称")) "包路径：应拒绝间隔号之间的空名称"
 
 $默认源 = 写源 "默认输出" @'
 输出“默认”。

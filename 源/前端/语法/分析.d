@@ -10,10 +10,13 @@ import 前端.语法.语法树;
 
 /// 从文件路径分析出语法树，自动处理“引”入的模块。
 /// 执行类型检查为 false 时只做语法分析，供语法树查看命令使用。
-节点 分析源文件(string 路径, string[] 搜索路径, bool 执行类型检查 = true)
+/// 包搜索路径由项目构建提供；单文件编译留空，按目录路径解析“·”模块名。
+节点 分析源文件(string 路径, string[] 搜索路径, bool 执行类型检查 = true,
+    string[][string] 包搜索路径 = null)
 {
     auto 上下文 = new 编译上下文;
     上下文.搜索路径 = 搜索路径;
+    上下文.包搜索路径 = 包搜索路径;
     auto 绝对 = buildNormalizedPath(absolutePath(路径));
     上下文.已导入[绝对] = true;
 
