@@ -68,6 +68,8 @@ struct 节点
 {
     节点类 类;
     string 名;
+    string 命名空间;
+    string 函数键;
     string[] 名表;
     string[] 类型表;
     string 类型;
@@ -138,10 +140,11 @@ struct 节点
     return n;
 }
 
-节点 调用节点(string 名, 节点[] 实参, int 行 = 0, int 列 = 0)
+节点 调用节点(string 名, 节点[] 实参, int 行 = 0, int 列 = 0, string 函数键 = "")
 {
     auto n = 节点.造(节点类.调用, 行, 列);
     n.名 = 名;
+    n.函数键 = 函数键;
     n.子 = 实参;
     return n;
 }

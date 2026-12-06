@@ -22,7 +22,7 @@ class C生成器 : C语句生成器
         {
             if (n.类 != 节点类.函数定义)
                 continue;
-            结果.put("static yy_value " ~ 函数名[n.名] ~ "(" ~ 函数签名(n.名表) ~ ");\n");
+            结果.put("static yy_value " ~ 函数名[函数标识(n)] ~ "(" ~ 函数签名(n.名表) ~ ");\n");
         }
         结果.put("\n");
 
@@ -55,7 +55,7 @@ class C生成器 : C语句生成器
         foreach (p; f.名表)
             参名 ~= 新变量(p);
 
-        发射(b, "static yy_value " ~ 函数名[f.名] ~ "(" ~ 函数签名(参名, true) ~ ")");
+        发射(b, "static yy_value " ~ 函数名[函数标识(f)] ~ "(" ~ 函数签名(参名, true) ~ ")");
         发射(b, "{");
         缩进层++;
         根标记 = 开标记(b);

@@ -12,9 +12,10 @@ import 语言.类型 : 表类型;
 /// 语句分析：声明、赋值、输出、条件、循环、遍历、返回与跳出。
 class 语句分析器 : 表达式分析器
 {
-    this(string 文本, string 文件, 编译上下文 上下文, string[] 导入链)
+    this(string 文本, string 文件, 编译上下文 上下文, string[] 导入链,
+        string 命名空间 = "")
     {
-        super(文本, 文件, 上下文, 导入链);
+        super(文本, 文件, 上下文, 导入链, 命名空间);
     }
 
     protected 节点 分析语句()

@@ -48,9 +48,10 @@ class C表达式生成器 : C生成基础
                 foreach (a; n.子)
                     实参 ~= 求值(b, a);
                 auto 调用 = appender!string;
-                if (n.名 in 函数名)
+                auto 键 = 函数标识(n);
+                if (键 in 函数名)
                 {
-                    调用.put(函数名[n.名]);
+                    调用.put(函数名[键]);
                     调用.put("(");
                     foreach (i, a; 实参)
                     {

@@ -29,6 +29,12 @@ class C生成基础
     protected string 根标记;
     protected int 缩进层;
 
+    /// 函数在编译器内部的完整标识。内置函数没有函数键，沿用裸名。
+    protected string 函数标识(const ref 节点 n)
+    {
+        return n.函数键.length > 0 ? n.函数键 : n.名;
+    }
+
     /// 登记函数与全局变量，建立 C 标识符映射。
     protected void 登记程序(const ref 节点 程序)
     {
@@ -41,9 +47,10 @@ class C生成基础
         {
             if (n.类 == 节点类.函数定义)
             {
-                if (n.名 in 函数名)
-                    throw new Exception("函数“" ~ n.名 ~ "”重复定义。");
-                函数名[n.名] = "f" ~ to!string(++函数号);
+                auto 键 = 函数标识(n);
+                if (键 in 函数名)
+                    throw new Exception("函数“" ~ 键 ~ "”重复定义。");
+                函数名[键] = "f" ~ to!string(++函数号);
             }
             else if (n.类 == 节点类.声明)
             {

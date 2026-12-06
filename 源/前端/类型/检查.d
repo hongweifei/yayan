@@ -49,6 +49,11 @@ class 类型检查器
         }
     }
 
+    private string 函数标识(const ref 节点 n)
+    {
+        return n.函数键.length > 0 ? n.函数键 : n.名;
+    }
+
     private void 收集函数签名(ref 节点 程序)
     {
         foreach (n; 程序.子)
@@ -62,7 +67,7 @@ class 类型检查器
                     ? n.类型表[i] : 任意类型;
                 参数类型 ~= 类型;
             }
-            函数表[n.名] = 函数签名(参数类型, 任意类型);
+            函数表[函数标识(n)] = 函数签名(参数类型, 任意类型);
         }
     }
 
@@ -89,7 +94,7 @@ class 类型检查器
         检查块(n.子[0]);
         出域();
         auto 返回 = 汇总返回类型();
-        if (auto p = n.名 in 函数表)
+        if (auto p = 函数标识(n) in 函数表)
             p.返回类型 = 返回;
         当前返回类型 = 旧返回;
     }
@@ -289,7 +294,7 @@ class 类型检查器
 
     private string 推断调用(ref 节点 n)
     {
-        if (auto p = n.名 in 函数表)
+        if (auto p = 函数标识(n) in 函数表)
         {
             auto 签名 = *p;
             检查实参(n, 签名.参数类型, "函数“" ~ n.名 ~ "”");
