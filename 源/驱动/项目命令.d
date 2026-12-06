@@ -7,7 +7,9 @@ import std.stdio : stderr, stdin, stdout, writeln;
 
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
-import 驱动.项目;
+import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
+import 驱动.项目缓存 : 项目摘要, 缓存有效, 写缓存, 清理项目;
+import 驱动.项目模板 : 新建项目;
 
 struct 项目选项
 {

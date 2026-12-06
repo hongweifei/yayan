@@ -4,8 +4,8 @@ import 基础.诊断;
 
 import 前端.词法.词法单元;
 import 前端.语言.配置 : 语言配置;
-import 前端.语法.基础;
-import 前端.语法.编译状态;
+import 前端.语法.分析基础;
+import 前端.编译状态;
 import 前端.语法.语法树;
 import 语言.内置;
 

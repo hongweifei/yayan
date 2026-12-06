@@ -3,7 +3,7 @@ module 前端.语法.语句;
 import 基础.诊断;
 
 import 前端.词法.词法单元;
-import 前端.语法.编译状态 : 编译上下文;
+import 前端.编译状态 : 编译上下文;
 import 前端.语法.表达式;
 import 前端.语法.语法树;
 import 前端.语言.配置 : 语法风格, 语言配置;

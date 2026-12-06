@@ -6,7 +6,7 @@ import std.conv : to;
 import std.format : format;
 
 import 基础.诊断;
-import 前端.中文数字;
+import 前端.词法.中文数字;
 import 前端.词法.词法单元;
 import 前端.语言.配置;
 import 前端.语言.目录;

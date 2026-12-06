@@ -1,10 +1,10 @@
-module 前端.语法.分析;
+module 前端.分析;
 
 import std.file : readText;
 import std.path : absolutePath, buildNormalizedPath;
 
 import 基础.诊断 : 设诊断语言;
-import 前端.语法.编译状态;
+import 前端.编译状态;
 import 前端.类型.检查;
 import 前端.语法.顶层;
 import 前端.语法.语法树;

@@ -9,7 +9,7 @@ import std.stdio;
 
 import 后端.C.生成器;
 import 后端.C.运行库;
-import 前端.语法.分析;
+import 前端.分析;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.命令行;
 import 驱动.平台 : 默认可执行文件;

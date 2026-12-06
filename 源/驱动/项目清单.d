@@ -1,18 +1,12 @@
-module 驱动.项目;
+module 驱动.项目清单;
 
-import std.algorithm.searching : canFind, startsWith;
-import std.algorithm.sorting : sort;
-import std.digest : toHexString;
-import std.digest.sha : SHA256;
-import std.file : SpanMode, dirEntries, exists, getcwd, isDir, isFile, mkdirRecurse,
-    read, readText, rmdirRecurse, write;
+import std.algorithm.searching : canFind;
+import std.file : exists, getcwd, isDir, isFile, readText;
 import std.json : JSONException, JSONType, JSONValue, parseJSON;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, extension, isAbsolute;
 import std.string : strip;
 
-import 驱动.平台 : 可执行后缀, 路径分隔符;
-import 驱动.命令行 : 版本号;
-import 驱动.工具链 : 找C编译器;
+import 驱动.平台 : 可执行后缀;
 import 前端.语言.目录 : 取语言配置;
 
 /// 项目清单解析后的路径与配置。所有路径均为绝对路径。
@@ -38,7 +32,7 @@ private string 绝对路径(string 根, string 路径)
     return buildNormalizedPath(absolutePath(结果));
 }
 
-private void 校验项目名称(string 名称)
+package void 校验项目名称(string 名称)
 {
     if (名称.length == 0 || strip(名称).length == 0)
         throw new Exception("请给出项目名称。");
@@ -246,168 +240,4 @@ string[][string] 项目包搜索路径(项目配置 项目)
         包路径[名] ~= buildPath(依赖路径, "模块");
     }
     return 包路径;
-}
-
-private void 加入文本(ref SHA256 哈希, string 文本)
-{
-    哈希.put(cast(const(ubyte)[]) 文本);
-    哈希.put(cast(const(ubyte)[]) "\n");
-}
-
-private void 收集雅言文件(string 根, string 构建目录, ref string[] 文件)
-{
-    if (!exists(根) || !isDir(根))
-        return;
-    auto 构建前缀 = 构建目录 ~ 路径分隔符();
-    foreach (项; dirEntries(根, SpanMode.depth))
-    {
-        if (项.isDir)
-            continue;
-        if (extension(项.name) != ".雅")
-            continue;
-        auto 路径 = buildNormalizedPath(absolutePath(项.name));
-        if (构建目录.length > 0 && 路径.startsWith(构建前缀))
-            continue;
-        文件 ~= 路径;
-    }
-}
-
-/// 整包摘要：清单、全部项目源文件、依赖源文件、编译器版本与 C 编译器路径。
-string 项目摘要(项目配置 项目, string 入口, string 输出)
-{
-    SHA256 哈希;
-    加入文本(哈希, 版本号);
-    加入文本(哈希, 项目.清单);
-    try
-        加入文本(哈希, readText(项目.清单));
-    catch (Exception)
-    {
-    }
-    加入文本(哈希, 入口);
-    加入文本(哈希, 输出);
-    加入文本(哈希, 项目.语言);
-    加入文本(哈希, 找C编译器().路径);
-    foreach (路径; 项目.模块路径)
-        加入文本(哈希, 路径);
-    foreach (名, 路径; 项目.依赖)
-    {
-        加入文本(哈希, 名);
-        加入文本(哈希, 路径);
-    }
-
-    string[] 文件;
-    收集雅言文件(项目.根目录, 项目.构建目录, 文件);
-    foreach (名, 路径; 项目.依赖)
-        收集雅言文件(路径, 项目.构建目录, 文件);
-    文件.sort;
-    string 上一项;
-    foreach (文件路径; 文件)
-    {
-        if (文件路径 == 上一项)
-            continue;
-        上一项 = 文件路径;
-        加入文本(哈希, 文件路径);
-        try
-        {
-            哈希.put(cast(const(ubyte)[]) read(文件路径));
-            哈希.put(cast(const(ubyte)[]) "\n");
-        }
-        catch (Exception e)
-            throw new Exception("无法读取项目源文件“" ~ 文件路径 ~ "”：" ~ e.msg);
-    }
-    return toHexString(哈希.finish()).idup;
-}
-
-private string 缓存文件(项目配置 项目, string 类别)
-{
-    return buildPath(项目.构建目录, "." ~ 类别 ~ "摘要");
-}
-
-bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要)
-{
-    auto 文件 = 缓存文件(项目, 类别);
-    if (!exists(输出) || !exists(文件))
-        return false;
-    try
-        return strip(readText(文件)) == 摘要;
-    catch (Exception)
-        return false;
-}
-
-void 写缓存(项目配置 项目, string 类别, string 摘要)
-{
-    mkdirRecurse(项目.构建目录);
-    write(缓存文件(项目, 类别), 摘要 ~ "\n");
-}
-
-void 清理项目(项目配置 项目)
-{
-    if (!exists(项目.构建目录))
-        return;
-    if (!isDir(项目.构建目录))
-        throw new Exception("构建路径不是目录：“" ~ 项目.构建目录 ~ "”。");
-    rmdirRecurse(项目.构建目录);
-}
-
-private string 转义JSON(string 文本)
-{
-    string 结果;
-    foreach (字符; 文本)
-    {
-        switch (字符)
-        {
-            case '"': 结果 ~= "\\\""; break;
-            case '\\': 结果 ~= "\\\\"; break;
-            default: 结果 ~= 字符; break;
-        }
-    }
-    return 结果;
-}
-
-/// 在指定目录下创建项目骨架，返回项目根目录。
-string 新建项目(string 父目录, string 名称)
-{
-    校验项目名称(名称);
-
-    auto 根目录 = buildPath(父目录, 名称);
-    if (exists(根目录))
-    {
-        if (!isDir(根目录))
-            throw new Exception("目标路径已存在且不是目录：“" ~ 根目录 ~ "”。");
-        foreach (项; dirEntries(根目录, SpanMode.shallow))
-            throw new Exception("目标目录不是空目录：“" ~ 根目录 ~ "”。");
-    }
-    mkdirRecurse(根目录);
-    mkdirRecurse(buildPath(根目录, "源"));
-    mkdirRecurse(buildPath(根目录, "模块"));
-    mkdirRecurse(buildPath(根目录, "测试"));
-
-    auto 清单 =
-        "{\n" ~
-        "  \"项目\": {\n" ~
-        "    \"名称\": \"" ~ 转义JSON(名称) ~ "\",\n" ~
-        "    \"语言\": \"中文\",\n" ~
-        "    \"入口\": \"源/主程序.雅\"\n" ~
-        "  },\n" ~
-        "  \"模块\": {\n" ~
-        "    \"搜索路径\": [\"源\", \"模块\"]\n" ~
-        "  },\n" ~
-        "  \"测试\": {\n" ~
-        "    \"入口\": \"测试/主程序.雅\"\n" ~
-        "  }\n" ~
-        "}\n";
-    write(buildPath(根目录, "项目.json"), 清单);
-
-    auto 入口 =
-        "“项目入口”。\n" ~
-        "输出“你好，雅言！”。\n";
-    write(buildPath(根目录, "源", "主程序.雅"), 入口);
-
-    auto 测试入口 =
-        "“项目测试入口”。\n" ~
-        "设结果（数）为二加三。\n" ~
-        "以结果等于五求断言。\n";
-    write(buildPath(根目录, "测试", "主程序.雅"), 测试入口);
-
-    return 根目录;
 }

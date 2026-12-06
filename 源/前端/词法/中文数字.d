@@ -1,4 +1,4 @@
-module 前端.中文数字;
+module 前端.词法.中文数字;
 
 import std.algorithm.searching : countUntil;
 import std.conv : to;
