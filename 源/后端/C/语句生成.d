@@ -7,7 +7,7 @@ import 后端.C.生成基础;
 import 后端.C.表达式生成;
 import 前端.语法.节点访问者 : 接受;
 import 前端.语法.语法树;
-import 语言.类型 : 表类型;
+import 语言.类型 : 是表类型;
 
 /// 语句生成：块、声明、赋值、输出、条件、循环、返回与跳转。
 class C语句生成器 : C表达式生成器
@@ -50,7 +50,7 @@ class C语句生成器 : C表达式生成器
     {
         if (n.子.length > 0)
             return 求值(b, n.子[0]);
-        if (n.类型 == 表类型)
+        if (是表类型(n.类型))
             return 临时值(b, "yy_arr_new()");
         return "yy_nil()";
     }

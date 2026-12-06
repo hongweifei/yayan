@@ -25,7 +25,33 @@ bool 是类型名(string 名)
         if (名 == 类型)
             return true;
     }
-    return false;
+    return 是表类型(名);
+}
+
+/// 判断类型是否为表，包括携带元素类型的表。
+bool 是表类型(string 类型)
+{
+    if (类型 == 表类型)
+        return true;
+    return 类型.length > "表<".length + 1 &&
+        类型[0 .. "表<".length] == "表<" &&
+        类型[$ - 1] == '>';
+}
+
+/// 生成携带元素类型的表类型。元素类型为空或任意时退化为普通表。
+string 带元素表类型(string 元素)
+{
+    if (元素.length == 0 || 元素 == 任意类型)
+        return 表类型;
+    return "表<" ~ 元素 ~ ">";
+}
+
+/// 读取表元素类型；普通表返回空字符串。
+string 表元素类型(string 类型)
+{
+    if (!是表类型(类型) || 类型 == 表类型)
+        return "";
+    return 类型["表<".length .. $ - 1];
 }
 
 /// 判断源类型能否赋给目标类型。任意类型在静态检查中作为兼容类型。
@@ -33,6 +59,18 @@ bool 可赋值(string 目标, string 源)
 {
     if (目标 == 任意类型 || 源 == 任意类型)
         return true;
+    if (目标 == 表类型)
+        return 是表类型(源);
+    if (是表类型(目标))
+    {
+        if (!是表类型(源))
+            return false;
+        auto 目标元素 = 表元素类型(目标);
+        auto 源元素 = 表元素类型(源);
+        if (目标元素.length == 0 || 源元素.length == 0)
+            return true;
+        return 可赋值(目标元素, 源元素);
+    }
     return 目标 == 源;
 }
 
