@@ -125,11 +125,19 @@ $帮助文本 = $帮助输出 -join "`n"
 $检查输出 = @(& $雅言 检查 (Join-Path (Join-Path $项目 "示例") "你好.雅") 2>&1)
 断言 ($LASTEXITCODE -eq 0 -and (($检查输出 -join "`n") -match "检查通过")) "命令行：检查应完成类型检查"
 
+$检查JSON = @(& $雅言 检查 (Join-Path (Join-Path $项目 "示例") "你好.雅") --json 2>&1)
+$检查JSON对象 = ($检查JSON -join "`n") | ConvertFrom-Json
+断言 ($LASTEXITCODE -eq 0 -and $检查JSON对象.ok -eq $true -and $检查JSON对象.diagnostics.Count -eq 0) "命令行：检查应输出 JSON 成功结果"
+
 $检查错误源 = 写源 "检查错误" @'
 设甲（数）为“文”。
 '@
 $检查错误 = @(& $雅言 检查 $检查错误源 2>&1)
 断言 ($LASTEXITCODE -ne 0 -and (($检查错误 -join "`n") -match "类型不匹配")) "命令行：检查应报告类型错误"
+
+$检查错误JSON = @(& $雅言 检查 $检查错误源 --json 2>&1)
+$检查错误对象 = ($检查错误JSON -join "`n") | ConvertFrom-Json
+断言 ($LASTEXITCODE -ne 0 -and $检查错误对象.ok -eq $false -and $检查错误对象.diagnostics[0].line -eq 1 -and $检查错误对象.diagnostics[0].column -ge 1 -and $检查错误对象.diagnostics[0].message -match "类型不匹配") "命令行：检查错误应输出 JSON 诊断"
 
 # 项目
 
@@ -149,6 +157,10 @@ $示例程序 = Join-Path (Join-Path $示例项目 "构建") ("示例" + $后缀
 
 $项目检查 = 运行项目 $示例项目 "检查项目"
 断言 ($项目检查.码 -eq 0 -and (($项目检查.输出 -join "`n") -match "检查通过")) "项目：检查项目应完成类型检查"
+
+$项目检查JSON = 运行项目 $示例项目 "检查项目" -参数 @("--json")
+$项目检查对象 = ($项目检查JSON.输出 -join "`n") | ConvertFrom-Json
+断言 ($项目检查JSON.码 -eq 0 -and $项目检查对象.ok -eq $true -and $项目检查对象.diagnostics.Count -eq 0) "项目：检查项目应输出 JSON 成功结果"
 $项目运行 = 运行项目 $示例项目 "运行"
 断言 ($项目运行.码 -eq 0 -and (($项目运行.输出 -join "`n") -match "你好，雅言！")) "项目：运行应执行构建产物"
 

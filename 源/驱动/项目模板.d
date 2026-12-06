@@ -3,22 +3,8 @@ module 驱动.项目模板;
 import std.file : SpanMode, dirEntries, exists, isDir, mkdirRecurse, write;
 import std.path : buildPath;
 
+import 基础.JSON : JSON字符串;
 import 驱动.项目清单 : 校验项目名称;
-
-private string 转义JSON(string 文本)
-{
-    string 结果;
-    foreach (字符; 文本)
-    {
-        switch (字符)
-        {
-            case '"': 结果 ~= "\\\""; break;
-            case '\\': 结果 ~= "\\\\"; break;
-            default: 结果 ~= 字符; break;
-        }
-    }
-    return 结果;
-}
 
 /// 在指定目录下创建项目骨架，返回项目根目录。
 string 新建项目(string 父目录, string 名称)
@@ -41,7 +27,7 @@ string 新建项目(string 父目录, string 名称)
     auto 清单 =
         "{\n" ~
         "  \"项目\": {\n" ~
-        "    \"名称\": \"" ~ 转义JSON(名称) ~ "\",\n" ~
+        "    \"名称\": " ~ JSON字符串(名称) ~ ",\n" ~
         "    \"语言\": \"中文\",\n" ~
         "    \"入口\": \"源/主程序.雅\"\n" ~
         "  },\n" ~

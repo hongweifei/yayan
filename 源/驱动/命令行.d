@@ -32,8 +32,8 @@ void 打印帮助()
     writeln("  雅言 测试（可选：--清单 项目.json；--强制；--保留C）");
     writeln("  雅言 清理（可选：--清单 项目.json）");
     writeln("  雅言 新建 项目名称");
-    writeln("  雅言 检查 源文件（可选：--语言）");
-    writeln("  雅言 检查项目（可选：--清单 项目.json）");
+    writeln("  雅言 检查 源文件（可选：--语言；--json）");
+    writeln("  雅言 检查项目（可选：--清单 项目.json；--json）");
     writeln("  雅言 转译 源文件（可选：-o 输出文件；--语言）");
     writeln("  雅言 语法树 源文件（可选：--语言）");
     writeln("  雅言 版本");
@@ -48,6 +48,7 @@ void 打印帮助()
     writeln("  “新建”在当前目录创建项目骨架。");
     writeln("  “检查”分析单个源文件并执行类型检查，不生成可执行文件。");
     writeln("  “检查项目”分析项目入口及其模块，不生成可执行文件。");
+    writeln("  “检查”与“检查项目”加“--json”时输出机器可读结果。");
     writeln("  “转译”只生成 C 源码，便于检查中间结果。");
     writeln("  “语法树”输出归一后的语法树 JSON。");
     writeln("  源码语言可用“--语言”指定：中文、英文、日文、伪中国语。");
@@ -60,9 +61,10 @@ struct 选项
     string 输出;
     string 语言 = "中文";
     bool 保留C;
+    bool JSON;
 }
 
-选项 解析选项(string[] 参数)
+选项 解析选项(string[] 参数, bool 允许JSON = false)
 {
     选项 o;
     for (size_t i = 0; i < 参数.length; ++i)
@@ -82,6 +84,12 @@ struct 选项
         }
         else if (a == "--保留C")
             o.保留C = true;
+        else if (a == "--json")
+        {
+            if (!允许JSON)
+                throw new Exception("“--json”只用于检查命令。");
+            o.JSON = true;
+        }
         else if (o.源文件.length == 0)
             o.源文件 = a;
         else

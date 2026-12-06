@@ -8,6 +8,7 @@ import std.random : uniform;
 import std.stdio;
 
 import 后端.C.后端 : C后端;
+import 基础.诊断 : 编译错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
 import 前端.分析;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.命令行;
@@ -138,15 +139,43 @@ int 命令转译(string[] 参数)
 
 int 命令检查(string[] 参数)
 {
-    auto o = 解析选项(参数);
+    auto o = 解析选项(参数, true);
     if (!exists(o.源文件))
     {
-        stderr.writeln("找不到源文件：" ~ o.源文件);
+        auto 说明 = "找不到源文件：" ~ o.源文件;
+        if (o.JSON)
+            writeln(检查失败JSON(o.源文件, 说明));
+        else
+            stderr.writeln(说明);
         return 1;
     }
-    分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
-    writeln("检查通过：" ~ o.源文件);
-    return 0;
+    try
+    {
+        分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
+        if (o.JSON)
+            writeln(检查成功JSON(o.源文件));
+        else
+            writeln("检查通过：" ~ o.源文件);
+        return 0;
+    }
+    catch (编译错误 e)
+    {
+        if (o.JSON)
+        {
+            writeln(诊断JSON(e, o.源文件));
+            return 1;
+        }
+        throw e;
+    }
+    catch (Exception e)
+    {
+        if (o.JSON)
+        {
+            writeln(检查失败JSON(o.源文件, e.msg));
+            return 1;
+        }
+        throw e;
+    }
 }
 
 int 命令语法树(string[] 参数)

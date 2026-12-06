@@ -5,6 +5,7 @@ import std.path : buildPath, setExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
+import 基础.诊断 : 编译错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
 import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
@@ -17,10 +18,11 @@ struct 项目选项
     string 清单;
     bool 强制;
     bool 保留C;
+    bool JSON;
     string[] 程序参数;
 }
 
-private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数)
+private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数, bool 允许JSON = false)
 {
     项目选项 选项;
     for (size_t i = 0; i < 参数.length; ++i)
@@ -36,6 +38,12 @@ private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数
             选项.强制 = true;
         else if (项 == "--保留C")
             选项.保留C = true;
+        else if (项 == "--json")
+        {
+            if (!允许JSON)
+                throw new Exception("“--json”只用于检查命令。");
+            选项.JSON = true;
+        }
         else if (允许程序参数 && 项 == "--")
         {
             选项.程序参数 = 参数[i + 1 .. $];
@@ -140,12 +148,38 @@ int 命令清理(string[] 参数)
 
 int 命令检查项目(string[] 参数)
 {
-    auto 选项 = 解析项目选项(参数, false);
-    auto 项目 = 加载项目(选项.清单);
-    auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(项目.入口);
-    分析源文件(项目.入口, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
-    writeln("检查通过：" ~ 项目.入口);
-    return 0;
+    auto 选项 = 解析项目选项(参数, false, true);
+    auto 目标 = 选项.清单.length > 0 ? 选项.清单 : "项目";
+    try
+    {
+        auto 项目 = 加载项目(选项.清单);
+        auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(项目.入口);
+        目标 = 项目.入口;
+        分析源文件(项目.入口, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+        if (选项.JSON)
+            writeln(检查成功JSON(目标));
+        else
+            writeln("检查通过：" ~ 目标);
+        return 0;
+    }
+    catch (编译错误 e)
+    {
+        if (选项.JSON)
+        {
+            writeln(诊断JSON(e, 目标));
+            return 1;
+        }
+        throw e;
+    }
+    catch (Exception e)
+    {
+        if (选项.JSON)
+        {
+            writeln(检查失败JSON(目标, e.msg));
+            return 1;
+        }
+        throw e;
+    }
 }
 
 int 命令新建(string[] 参数)

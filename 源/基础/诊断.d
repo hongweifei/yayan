@@ -1,5 +1,8 @@
 module 基础.诊断;
 
+import std.conv : to;
+
+import 基础.JSON : JSON字符串;
 import 基础.诊断目录 : 诊断位置, 诊断说明;
 
 /// 编译器按单线程运行；导入模块分析期间保存并恢复该值。
@@ -23,13 +26,16 @@ class 编译错误 : Exception
     int 行;
     int 列;
     string 说明;
+    string 本地化说明;
 
     this(int 行, int 列, string 说明)
     {
-        super(诊断位置(当前诊断语言, 行, 列) ~ 诊断说明(说明, 当前诊断语言));
+        auto 本地化 = 诊断说明(说明, 当前诊断语言);
+        super(诊断位置(当前诊断语言, 行, 列) ~ 本地化);
         this.行 = 行;
         this.列 = 列;
         this.说明 = 说明;
+        this.本地化说明 = 本地化;
     }
 }
 
@@ -37,4 +43,31 @@ class 编译错误 : Exception
 void 抛错(int 行, int 列, string 说明)
 {
     throw new 编译错误(行, 列, 说明);
+}
+
+private string 诊断条目JSON(int 行, int 列, string 说明)
+{
+    return "{\"line\":" ~ to!string(行) ~
+        ",\"column\":" ~ to!string(列) ~
+        ",\"message\":" ~ JSON字符串(说明) ~ "}";
+}
+
+/// 检查成功时的 JSON 结果。
+string 检查成功JSON(string 文件)
+{
+    return "{\"ok\":true,\"file\":" ~ JSON字符串(文件) ~ ",\"diagnostics\":[]}";
+}
+
+/// 没有编译错误、但检查无法开始时的 JSON 结果。
+string 检查失败JSON(string 文件, string 说明)
+{
+    return "{\"ok\":false,\"file\":" ~ JSON字符串(文件) ~
+        ",\"diagnostics\":[" ~ 诊断条目JSON(0, 0, 说明) ~ "]}";
+}
+
+/// 编译错误对应的 JSON 结果，使用当前语言的诊断说明。
+string 诊断JSON(编译错误 错误, string 文件)
+{
+    return "{\"ok\":false,\"file\":" ~ JSON字符串(文件) ~
+        ",\"diagnostics\":[" ~ 诊断条目JSON(错误.行, 错误.列, 错误.本地化说明) ~ "]}";
 }

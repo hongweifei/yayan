@@ -3,30 +3,9 @@ module 前端.语法.语法树JSON;
 import std.array : appender, Appender;
 import std.format : format;
 
+import 基础.JSON : 写JSON字符串;
 import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语法.语法树;
-
-private void 写字符串(ref Appender!string b, string s)
-{
-    b.put("\"");
-    foreach (ubyte c; cast(const(ubyte)[]) s)
-    {
-        switch (c)
-        {
-            case '"': b.put("\\\""); break;
-            case '\\': b.put("\\\\"); break;
-            case '\n': b.put("\\n"); break;
-            case '\r': b.put("\\r"); break;
-            case '\t': b.put("\\t"); break;
-            default:
-                if (c < 0x20)
-                    b.put(format("\\u%04x", c));
-                else
-                    b.put(cast(char) c);
-        }
-    }
-    b.put("\"");
-}
 
 private void 字段名(ref Appender!string b, ref bool 首, string 名)
 {
@@ -54,7 +33,7 @@ private class JSON序列化器 : 节点访问者
         缓冲.put("{");
         首 = true;
         字段名(缓冲, 首, "类别");
-        写字符串(缓冲, 类名(n.类));
+        写JSON字符串(缓冲, 类名(n.类));
     }
 
     void 写子(ref 节点[] 子)
@@ -97,11 +76,11 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "名称");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         if (n.类型.length > 0)
         {
             写字段(首, "类型");
-            写字符串(缓冲, n.类型);
+            写JSON字符串(缓冲, n.类型);
         }
         if (n.子.length > 0)
         {
@@ -116,7 +95,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "名称");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "值");
         接受(n.子[0], this);
         缓冲.put("}");
@@ -163,7 +142,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "变量");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "起");
         接受(n.子[0], this);
         写字段(首, "止");
@@ -178,7 +157,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "变量");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "表");
         接受(n.子[0], this);
         写字段(首, "循环体");
@@ -191,14 +170,14 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "名称");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "参数");
         缓冲.put("[");
         foreach (i, p; n.名表)
         {
             if (i)
                 缓冲.put(",");
-            写字符串(缓冲, p);
+            写JSON字符串(缓冲, p);
         }
         缓冲.put("]");
 
@@ -220,7 +199,7 @@ private class JSON序列化器 : 节点访问者
                 if (i)
                     缓冲.put(",");
                 string 类型 = i < n.类型表.length && n.类型表[i].length > 0 ? n.类型表[i] : "任意";
-                写字符串(缓冲, 类型);
+                写JSON字符串(缓冲, 类型);
             }
             缓冲.put("]");
         }
@@ -258,7 +237,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "文");
-        写字符串(缓冲, n.文);
+        写JSON字符串(缓冲, n.文);
         缓冲.put("}");
     }
 
@@ -285,7 +264,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "值");
-        写字符串(缓冲, n.文);
+        写JSON字符串(缓冲, n.文);
         缓冲.put("}");
     }
 
@@ -310,7 +289,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "名称");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         缓冲.put("}");
     }
 
@@ -319,7 +298,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "运算");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "操作数");
         接受(n.子[0], this);
         缓冲.put("}");
@@ -330,7 +309,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "运算");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "左");
         接受(n.子[0], this);
         写字段(首, "右");
@@ -343,7 +322,7 @@ private class JSON序列化器 : 节点访问者
         bool 首;
         写头部(n, 首);
         写字段(首, "名称");
-        写字符串(缓冲, n.名);
+        写JSON字符串(缓冲, n.名);
         写字段(首, "实参");
         写子(n.子);
         缓冲.put("}");
