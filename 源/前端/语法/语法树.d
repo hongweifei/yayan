@@ -27,7 +27,8 @@ enum 节点类 : ubyte
     二元,
     调用,
     表字面,
-    记录定义
+    记录定义,
+    映射定义
 }
 
 private immutable string[] 类别名 =
@@ -57,6 +58,7 @@ private immutable string[] 类别名 =
     "调用",
     "表字面",
     "记录定义",
+    "映射定义",
 ];
 
 string 类名(节点类 类)

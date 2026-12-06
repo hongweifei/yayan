@@ -54,6 +54,7 @@ struct yy_array
     int cap;
     yy_value *items;
     const char *record_name;
+    int is_map;
 };
 
 struct yy_value
@@ -127,8 +128,13 @@ static const char *yy_type_name(const yy_value *v)
         case YY_WEN: return "文";
         case YY_ZHENWEI: return "真伪";
         case YY_BIAO:
+            if (v->array && v->array->is_map && v->array->record_name &&
+                v->array->record_name[0])
+                return v->array->record_name;
             if (v->array && v->array->record_name && v->array->record_name[0])
                 return v->array->record_name;
+            if (v->array && v->array->is_map)
+                return "映射";
             return "表";
         default: return "未知";
     }
@@ -452,21 +458,45 @@ static yy_value yy_to_text(yy_value v)
             if (yy_text_depth >= 64)
                 yy_error("表的嵌套过深。");
             yy_text_stack[yy_text_depth++] = v.array;
-            if (v.array->record_name && v.array->record_name[0])
+            if (v.array->is_map)
             {
-                yy_buf_put(&b, v.array->record_name);
-                yy_buf_put(&b, "：");
+                yy_buf_put(&b, v.array->record_name && v.array->record_name[0]
+                    ? v.array->record_name : "映射");
+                yy_buf_put(&b, "：{");
+                for (i = 0; i + 1 < v.array->len; i += 2)
+                {
+                    yy_value 键;
+                    yy_value 值;
+                    if (i)
+                        yy_buf_put(&b, "、");
+                    键 = yy_to_text(v.array->items[i]);
+                    yy_buf_put(&b, yy_text_data(键));
+                    yy_release(键);
+                    yy_buf_put(&b, "：");
+                    值 = yy_to_text(v.array->items[i + 1]);
+                    yy_buf_put(&b, yy_text_data(值));
+                    yy_release(值);
+                }
+                yy_buf_put(&b, "}");
             }
             else
-                yy_buf_put(&b, "表：");
-            for (i = 0; i < v.array->len; i++)
             {
-                yy_value item;
-                if (i)
-                    yy_buf_put(&b, "、");
-                item = yy_to_text(v.array->items[i]);
-                yy_buf_put(&b, yy_text_data(item));
-                yy_release(item);
+                if (v.array->record_name && v.array->record_name[0])
+                {
+                    yy_buf_put(&b, v.array->record_name);
+                    yy_buf_put(&b, "：");
+                }
+                else
+                    yy_buf_put(&b, "表：");
+                for (i = 0; i < v.array->len; i++)
+                {
+                    yy_value item;
+                    if (i)
+                        yy_buf_put(&b, "、");
+                    item = yy_to_text(v.array->items[i]);
+                    yy_buf_put(&b, yy_text_data(item));
+                    yy_release(item);
+                }
             }
             v = yy_text(b.data);
             free(b.data);
@@ -683,6 +713,7 @@ yy_value yy_arr_new(void)
     a->cap = 0;
     a->items = NULL;
     a->record_name = NULL;
+    a->is_map = 0;
     v.kind = YY_BIAO;
     v.array = a;
     v.owner = &a->h;
@@ -694,6 +725,14 @@ yy_value yy_arr_new_record(const char *record_name)
 {
     yy_value v = yy_arr_new();
     v.array->record_name = record_name;
+    return v;
+}
+
+yy_value yy_map_new(const char *map_name)
+{
+    yy_value v = yy_arr_new();
+    v.array->record_name = map_name;
+    v.array->is_map = 1;
     return v;
 }
 
@@ -735,6 +774,86 @@ yy_value yy_arr_at_int(yy_value v, int i)
     if (i < 0 || i >= v.array->len)
         yy_error("第 %d 项超出范围。", i + 1);
     return yy_retain(v.array->items[i]);
+}
+
+/* 映射：沿用 yy_array 的存储，键与值依次成对存放。 */
+
+static yy_array *yy_map_array(yy_value v, const char *op)
+{
+    if (v.kind != YY_BIAO || !v.array || !v.array->is_map)
+        yy_error("“%s”需要映射，却得到“%s”。", op, yy_type_name(&v));
+    return v.array;
+}
+
+static int yy_map_find(yy_array *a, yy_value key)
+{
+    int i;
+    for (i = 0; i + 1 < a->len; i += 2)
+    {
+        yy_value 相等 = yy_eq(a->items[i], key);
+        if (相等.kind == YY_ZHENWEI && 相等.boolean)
+            return i;
+    }
+    return -1;
+}
+
+yy_value yy_map_get(yy_value v, yy_value key)
+{
+    yy_array *a = yy_map_array(v, "取映射");
+    int i = yy_map_find(a, key);
+    if (i < 0)
+    {
+        yy_value 文本 = yy_to_text(key);
+        yy_error("映射“%s”中没有键“%s”。", yy_type_name(&v), yy_text_data(文本));
+        yy_release(文本);
+        return yy_nil();
+    }
+    return yy_retain(a->items[i + 1]);
+}
+
+void yy_map_set(yy_value v, yy_value key, yy_value value)
+{
+    yy_array *a = yy_map_array(v, "置映射");
+    int i = yy_map_find(a, key);
+    if (i >= 0)
+    {
+        yy_arr_set(a, i + 1, value);
+        return;
+    }
+    yy_arr_push(v, key);
+    yy_arr_push(v, value);
+}
+
+yy_value yy_map_has(yy_value v, yy_value key)
+{
+    yy_array *a = yy_map_array(v, "映射含键");
+    return yy_bool(yy_map_find(a, key) >= 0);
+}
+
+yy_value yy_map_length(yy_value v)
+{
+    yy_array *a = yy_map_array(v, "映射长度");
+    return yy_num((double)(a->len / 2));
+}
+
+yy_value yy_map_keys(yy_value v)
+{
+    yy_array *a = yy_map_array(v, "映射键");
+    yy_value 结果 = yy_arr_new();
+    int i;
+    for (i = 0; i + 1 < a->len; i += 2)
+        yy_arr_push(结果, a->items[i]);
+    return 结果;
+}
+
+yy_value yy_map_values(yy_value v)
+{
+    yy_array *a = yy_map_array(v, "映射值");
+    yy_value 结果 = yy_arr_new();
+    int i;
+    for (i = 0; i + 1 < a->len; i += 2)
+        yy_arr_push(结果, a->items[i + 1]);
+    return 结果;
 }
 
 /* 内置函数 */

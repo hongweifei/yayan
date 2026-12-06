@@ -26,6 +26,19 @@ struct 记录定义
     int 列;
 }
 
+/// 一条映射类型定义。键类型与值类型决定映射元素。
+/// “键”是包含模块命名空间的完整名称，“名”是定义处的短名。
+struct 映射定义
+{
+    string 名;
+    string 键;
+    string 命名空间;
+    string 键类型;
+    string 值类型;
+    int 行;
+    int 列;
+}
+
 /// 一个已声明的名称。语法树只保存编号，类型状态统一保存在符号表。
 struct 符号
 {
@@ -49,6 +62,8 @@ class 符号表
     private int[string] 函数索引;
     private 记录定义[string] 记录表;
     private string[] 记录顺序;
+    private 映射定义[string] 映射表;
+    private string[] 映射顺序;
 
     /// 登记记录类型；完整键已存在时返回 false。
     bool 添加记录(记录定义 定义)
@@ -93,6 +108,50 @@ class 符号表
             return;
         定义.字段类型[序号] = 类型;
         记录表[键] = 定义;
+    }
+
+    /// 登记映射类型；完整键已存在时返回 false。
+    bool 添加映射(映射定义 定义)
+    {
+        auto 键 = 定义.键.length > 0 ? 定义.键 : 定义.名;
+        if (键 in 映射表)
+            return false;
+        定义.键 = 键;
+        映射表[键] = 定义;
+        映射顺序 ~= 键;
+        return true;
+    }
+
+    /// 按登记顺序返回全部映射类型定义。
+    映射定义[] 全部映射()
+    {
+        映射定义[] 结果;
+        结果.reserve(映射顺序.length);
+        foreach (键; 映射顺序)
+            结果 ~= 映射表[键];
+        return 结果;
+    }
+
+    /// 读取映射类型定义。名称按完整键匹配。
+    bool 取映射(string 键, out 映射定义 定义)
+    {
+        if (键 in 映射表)
+        {
+            定义 = 映射表[键];
+            return true;
+        }
+        return false;
+    }
+
+    /// 更新映射类型的键类型与值类型；用于把模块内短名规范为完整键。
+    void 设映射类型(string 键, string 键类型, string 值类型)
+    {
+        if (键 !in 映射表)
+            return;
+        auto 定义 = 映射表[键];
+        定义.键类型 = 键类型;
+        定义.值类型 = 值类型;
+        映射表[键] = 定义;
     }
 
     int 添加变量(string 名, string 类型, 符号种类 种类, int 行, int 列)

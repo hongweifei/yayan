@@ -8,6 +8,7 @@ immutable string 文类型 = "文";
 immutable string 真伪类型 = "真伪";
 immutable string 表类型 = "表";
 immutable string 记录类型 = "记录";
+immutable string 映射类型 = "映射";
 
 immutable string[] 全部类型 = [
     数类型,
