@@ -6,7 +6,7 @@ import std.conv : to;
 import std.string : split;
 
 // 这些导入供词流、作用域与函数解析的 mixin 在本类作用域展开时解析符号。
-import 基础.诊断 : 抛错;
+import 基础.诊断 : 语法错误;
 import 前端.词法.词法单元 : 词, 词类;
 import 前端.词法.扫描器 : 词法器;
 import 前端.语言.配置 : 语言配置;

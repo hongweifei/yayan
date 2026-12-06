@@ -138,6 +138,21 @@ $检查错误 = @(& $雅言 检查 $检查错误源 2>&1)
 $检查错误JSON = @(& $雅言 检查 $检查错误源 --json 2>&1)
 $检查错误对象 = ($检查错误JSON -join "`n") | ConvertFrom-Json
 断言 ($LASTEXITCODE -ne 0 -and $检查错误对象.ok -eq $false -and $检查错误对象.diagnostics[0].line -eq 1 -and $检查错误对象.diagnostics[0].column -ge 1 -and $检查错误对象.diagnostics[0].message -match "类型不匹配") "命令行：检查错误应输出 JSON 诊断"
+断言 ($检查错误对象.diagnostics[0].code -eq "Y3001" -and $检查错误对象.diagnostics[0].severity -eq "error") "命令行：JSON 诊断应带有稳定的类型错误代码与严重级别"
+
+$词法错误源 = 写源 "诊断代码词法" @'
+设甲为@。
+'@
+$词法错误JSON = @(& $雅言 检查 $词法错误源 --json 2>&1)
+$词法错误对象 = ($词法错误JSON -join "`n") | ConvertFrom-Json
+断言 ($LASTEXITCODE -ne 0 -and $词法错误对象.diagnostics[0].code -eq "Y1001") "命令行：词法错误应使用 Y1001"
+
+$语法错误源 = 写源 "诊断代码语法" @'
+设甲为。
+'@
+$语法错误JSON = @(& $雅言 检查 $语法错误源 --json 2>&1)
+$语法错误对象 = ($语法错误JSON -join "`n") | ConvertFrom-Json
+断言 ($LASTEXITCODE -ne 0 -and $语法错误对象.diagnostics[0].code -eq "Y2001") "命令行：语法错误应使用 Y2001"
 
 # 一致性
 
