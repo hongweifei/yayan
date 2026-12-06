@@ -1,7 +1,8 @@
 module 驱动.项目命令;
 
-import std.file : exists, getcwd, isFile;
-import std.path : buildPath, setExtension;
+import std.algorithm.sorting : sort;
+import std.file : SpanMode, dirEntries, exists, getcwd, isDir, isFile;
+import std.path : buildPath, extension, setExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
@@ -146,16 +147,52 @@ int 命令清理(string[] 参数)
     return 0;
 }
 
+private string[] 项目源文件(项目配置 项目)
+{
+    bool[string] 已见;
+    string[] 结果;
+
+    void 收集(string 根)
+    {
+        if (!exists(根) || !isDir(根))
+            return;
+        foreach (项; dirEntries(根, SpanMode.depth))
+        {
+            if (!项.isFile || extension(项.name) != ".雅" || (项.name in 已见))
+                continue;
+            已见[项.name] = true;
+            结果 ~= 项.name;
+        }
+    }
+
+    收集(项目.根目录);
+    foreach (路径; 项目.模块路径)
+        收集(路径);
+    foreach (名, 路径; 项目.依赖)
+        收集(路径);
+    if (!(项目.入口 in 已见))
+        结果 ~= 项目.入口;
+    sort(结果);
+    return 结果;
+}
+
 int 命令检查项目(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, false, true);
     auto 目标 = 选项.清单.length > 0 ? 选项.清单 : "项目";
+    string 当前文件 = 目标;
     try
     {
         auto 项目 = 加载项目(选项.清单);
-        auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(项目.入口);
-        目标 = 项目.入口;
-        分析源文件(项目.入口, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+        目标 = 项目.根目录;
+        当前文件 = 项目.入口;
+        auto 文件列表 = 项目源文件(项目);
+        foreach (文件; 文件列表)
+        {
+            当前文件 = 文件;
+            auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(文件);
+            分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+        }
         if (选项.JSON)
             writeln(检查成功JSON(目标));
         else
@@ -166,7 +203,7 @@ int 命令检查项目(string[] 参数)
     {
         if (选项.JSON)
         {
-            writeln(诊断JSON(e, 目标));
+            writeln(诊断JSON(e, 当前文件));
             return 1;
         }
         throw e;
@@ -175,7 +212,7 @@ int 命令检查项目(string[] 参数)
     {
         if (选项.JSON)
         {
-            writeln(检查失败JSON(目标, e.msg));
+            writeln(检查失败JSON(当前文件, e.msg));
             return 1;
         }
         throw e;
