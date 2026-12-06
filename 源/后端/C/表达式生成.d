@@ -9,7 +9,7 @@ import 后端.C.生成基础;
 import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语法.语法树;
 import 语言.内置;
-import 语言.类型 : 映射类型;
+import 语言.类型 : 映射类型, 枚举类型;
 
 /// 表达式生成：字面量、名称、一元、二元、调用、表字面与短路运算。
 abstract class C表达式生成器 : C生成基础, 节点访问者
@@ -101,6 +101,18 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             auto 映射 = 求值(*当前缓冲, n.子[0]);
             auto 调 = n.名 == "映射键" ? "yy_map_keys" : "yy_map_values";
             求值结果 = 临时值(*当前缓冲, 调 ~ "(" ~ 映射 ~ ")");
+            return;
+        }
+        if (n.名 == "枚举名")
+        {
+            auto 枚举 = 求值(*当前缓冲, n.子[0]);
+            求值结果 = 临时值(*当前缓冲, "yy_enum_name(" ~ 枚举 ~ ")");
+            return;
+        }
+        if (n.名 == "枚举序")
+        {
+            auto 枚举 = 求值(*当前缓冲, n.子[0]);
+            求值结果 = 临时值(*当前缓冲, "yy_enum_order(" ~ 枚举 ~ ")");
             return;
         }
         if (n.名 == "取字段")
@@ -198,6 +210,18 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
     void 访问映射定义(ref 节点 n)
     {
+    }
+
+    void 访问枚举定义(ref 节点 n)
+    {
+    }
+
+    void 访问枚举字面(ref 节点 n)
+    {
+        if (n.类型.length == 0 || n.类型 == 枚举类型 || n.数 < 1)
+            throw new Exception("内部错误：枚举字面量缺少目标枚举类型。");
+        求值结果 = "yy_enum_value(" ~ C字符串(n.类型) ~ ", " ~ C字符串(n.文) ~ ", " ~
+            to!string(n.数) ~ ")";
     }
 
     protected string 求二元(ref Appender!string b, ref 节点 n)

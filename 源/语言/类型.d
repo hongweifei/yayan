@@ -9,6 +9,7 @@ immutable string 真伪类型 = "真伪";
 immutable string 表类型 = "表";
 immutable string 记录类型 = "记录";
 immutable string 映射类型 = "映射";
+immutable string 枚举类型 = "枚举";
 
 immutable string[] 全部类型 = [
     数类型,
@@ -16,6 +17,8 @@ immutable string[] 全部类型 = [
     真伪类型,
     表类型,
     记录类型,
+    映射类型,
+    枚举类型,
     空类型,
     任意类型
 ];

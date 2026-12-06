@@ -39,6 +39,18 @@ struct 映射定义
     int 列;
 }
 
+/// 一条枚举类型定义。案例按定义顺序编号，序号从 1 开始。
+/// “键”是包含模块命名空间的完整名称，“名”是定义处的短名。
+struct 枚举定义
+{
+    string 名;
+    string 键;
+    string 命名空间;
+    string[] 案例名;
+    int 行;
+    int 列;
+}
+
 /// 一个已声明的名称。语法树只保存编号，类型状态统一保存在符号表。
 struct 符号
 {
@@ -64,6 +76,8 @@ class 符号表
     private string[] 记录顺序;
     private 映射定义[string] 映射表;
     private string[] 映射顺序;
+    private 枚举定义[string] 枚举表;
+    private string[] 枚举顺序;
 
     /// 登记记录类型；完整键已存在时返回 false。
     bool 添加记录(记录定义 定义)
@@ -152,6 +166,39 @@ class 符号表
         定义.键类型 = 键类型;
         定义.值类型 = 值类型;
         映射表[键] = 定义;
+    }
+
+    /// 登记枚举类型；完整键已存在时返回 false。
+    bool 添加枚举(枚举定义 定义)
+    {
+        auto 键 = 定义.键.length > 0 ? 定义.键 : 定义.名;
+        if (键 in 枚举表)
+            return false;
+        定义.键 = 键;
+        枚举表[键] = 定义;
+        枚举顺序 ~= 键;
+        return true;
+    }
+
+    /// 按登记顺序返回全部枚举类型定义。
+    枚举定义[] 全部枚举()
+    {
+        枚举定义[] 结果;
+        结果.reserve(枚举顺序.length);
+        foreach (键; 枚举顺序)
+            结果 ~= 枚举表[键];
+        return 结果;
+    }
+
+    /// 读取枚举类型定义。名称按完整键匹配。
+    bool 取枚举(string 键, out 枚举定义 定义)
+    {
+        if (键 in 枚举表)
+        {
+            定义 = 枚举表[键];
+            return true;
+        }
+        return false;
     }
 
     int 添加变量(string 名, string 类型, 符号种类 种类, int 行, int 列)

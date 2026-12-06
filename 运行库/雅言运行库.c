@@ -1,7 +1,7 @@
 /*
  * 雅言运行库
  * 由雅言编译器内嵌到生成的 C 源码开头，随程序一同编译。
- * 值模型：空、数（双精度）、文（UTF-8 字符串）、真伪、表。
+ * 值模型：空、数（双精度）、文（UTF-8 字符串）、真伪、表、枚举。
  * 内存管理：引用计数负责常规回收，表循环收集器负责回收循环引用。
  */
 
@@ -28,7 +28,8 @@ enum
     YY_SHU,
     YY_WEN,
     YY_ZHENWEI,
-    YY_BIAO
+    YY_BIAO,
+    YY_MEI
 };
 
 struct yy_obj
@@ -65,6 +66,9 @@ struct yy_value
     yy_obj *owner;
     int boolean;
     yy_array *array;
+    const char *enum_name;
+    const char *enum_case;
+    int enum_order;
 };
 
 static int yy_line = 1;
@@ -127,6 +131,7 @@ static const char *yy_type_name(const yy_value *v)
         case YY_SHU: return "数";
         case YY_WEN: return "文";
         case YY_ZHENWEI: return "真伪";
+        case YY_MEI: return v->enum_name && v->enum_name[0] ? v->enum_name : "枚举";
         case YY_BIAO:
             if (v->array && v->array->is_map && v->array->record_name &&
                 v->array->record_name[0])
@@ -197,6 +202,16 @@ yy_value yy_bool(int b)
     yy_value v = yy_nil();
     v.kind = YY_ZHENWEI;
     v.boolean = b ? 1 : 0;
+    return v;
+}
+
+yy_value yy_enum_value(const char *enum_name, const char *enum_case, int order)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_MEI;
+    v.enum_name = enum_name ? enum_name : "";
+    v.enum_case = enum_case ? enum_case : "";
+    v.enum_order = order;
     return v;
 }
 
@@ -446,6 +461,17 @@ static yy_value yy_to_text(yy_value v)
             return yy_retain(v);
         case YY_ZHENWEI:
             return yy_text_static(v.boolean ? "真" : "假");
+        case YY_MEI:
+        {
+            yy_buf 文本 = {0};
+            yy_value 结果;
+            yy_buf_put(&文本, v.enum_name && v.enum_name[0] ? v.enum_name : "枚举");
+            yy_buf_put(&文本, "：");
+            yy_buf_put(&文本, v.enum_case ? v.enum_case : "");
+            结果 = yy_text(文本.data);
+            free(文本.data);
+            return 结果;
+        }
         case YY_BIAO:
         {
             yy_buf b = {0};
@@ -539,6 +565,7 @@ int yy_truth(yy_value v)
         case YY_SHU: return v.num != 0.0;
         case YY_WEN: return yy_text_data(v)[0] != '\0';
         case YY_ZHENWEI: return v.boolean;
+        case YY_MEI: return 1;
         case YY_BIAO: return v.array->len > 0;
         default: return 0;
     }
@@ -554,7 +581,8 @@ yy_value yy_add(yy_value a, yy_value b)
 {
     if (a.kind == YY_SHU && b.kind == YY_SHU)
         return yy_num(a.num + b.num);
-    if (a.kind == YY_WEN || b.kind == YY_WEN || a.kind == YY_BIAO || b.kind == YY_BIAO)
+    if (a.kind == YY_WEN || b.kind == YY_WEN || a.kind == YY_BIAO || b.kind == YY_BIAO ||
+        a.kind == YY_MEI || b.kind == YY_MEI)
     {
         yy_value ta = yy_to_text(a);
         yy_value tb = yy_to_text(b);
@@ -647,6 +675,11 @@ yy_value yy_eq(yy_value a, yy_value b)
         case YY_SHU: return yy_bool(a.num == b.num);
         case YY_WEN: return yy_bool(strcmp(yy_text_data(a), yy_text_data(b)) == 0);
         case YY_ZHENWEI: return yy_bool(a.boolean == b.boolean);
+        case YY_MEI:
+            return yy_bool(strcmp(a.enum_name ? a.enum_name : "",
+                b.enum_name ? b.enum_name : "") == 0 &&
+                strcmp(a.enum_case ? a.enum_case : "",
+                b.enum_case ? b.enum_case : "") == 0);
         case YY_BIAO: return yy_bool(a.array == b.array);
         default: return yy_bool(0);
     }
@@ -854,6 +887,26 @@ yy_value yy_map_values(yy_value v)
     for (i = 0; i + 1 < a->len; i += 2)
         yy_arr_push(结果, a->items[i + 1]);
     return 结果;
+}
+
+/* 枚举：值按值复制，类型名与案例名指向生成的 C 字符串常量。 */
+
+static void yy_need_enum(yy_value v, const char *op)
+{
+    if (v.kind != YY_MEI)
+        yy_error("“%s”需要枚举，却得到“%s”。", op, yy_type_name(&v));
+}
+
+yy_value yy_enum_name(yy_value v)
+{
+    yy_need_enum(v, "枚举名");
+    return yy_text_static(v.enum_case ? v.enum_case : "");
+}
+
+yy_value yy_enum_order(yy_value v)
+{
+    yy_need_enum(v, "枚举序");
+    return yy_num((double)v.enum_order);
 }
 
 /* 内置函数 */
