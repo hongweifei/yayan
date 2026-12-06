@@ -32,6 +32,10 @@ int main(string[] 参数)
                 return 命令清理(参数[2 .. $]);
             case "新建":
                 return 命令新建(参数[2 .. $]);
+            case "检查":
+                return 命令检查(参数[2 .. $]);
+            case "检查项目":
+                return 命令检查项目(参数[2 .. $]);
             case "转译":
                 return 命令转译(参数[2 .. $]);
             case "语法树":

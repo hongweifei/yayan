@@ -7,8 +7,7 @@ import std.process : environment, execute;
 import std.random : uniform;
 import std.stdio;
 
-import 后端.C.生成器;
-import 后端.C.运行库;
+import 后端.C.后端 : C后端;
 import 前端.分析;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.命令行;
@@ -54,7 +53,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
     }
 
     auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言);
-    auto C源 = (new C生成器).生成(树, 运行库源);
+    auto C源 = (new C后端).生成(树);
 
     auto 输出目录 = dirName(输出);
     if (输出目录.length > 0 && !exists(输出目录))
@@ -127,13 +126,26 @@ int 命令转译(string[] 参数)
         return 1;
     }
     auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
-    auto C源 = (new C生成器).生成(树, 运行库源);
+    auto C源 = (new C后端).生成(树);
     auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "c");
     try
         write(输出, C源);
     catch (Exception e)
         throw new Exception("无法写入 C 源文件“" ~ 输出 ~ "”：" ~ e.msg);
     writeln("已生成 C 源文件：" ~ 输出);
+    return 0;
+}
+
+int 命令检查(string[] 参数)
+{
+    auto o = 解析选项(参数);
+    if (!exists(o.源文件))
+    {
+        stderr.writeln("找不到源文件：" ~ o.源文件);
+        return 1;
+    }
+    分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
+    writeln("检查通过：" ~ o.源文件);
     return 0;
 }
 
