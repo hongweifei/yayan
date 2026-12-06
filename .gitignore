@@ -1,0 +1,21 @@
+# 构建产物
+/构建/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+
+# 构建时生成的运行库模块
+/源/后端/C/运行库.d
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.log

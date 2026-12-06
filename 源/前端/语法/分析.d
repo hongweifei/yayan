@@ -1,0 +1,34 @@
+module 前端.语法.分析;
+
+import std.file : readText;
+import std.path : absolutePath, buildNormalizedPath;
+
+import 前端.语法.编译状态;
+import 前端.类型.检查;
+import 前端.语法.顶层;
+import 前端.语法.语法树;
+
+/// 从文件路径分析出语法树，自动处理“引”入的模块。
+/// 执行类型检查为 false 时只做语法分析，供语法树查看命令使用。
+节点 分析源文件(string 路径, string[] 搜索路径, bool 执行类型检查 = true)
+{
+    auto 上下文 = new 编译上下文;
+    上下文.搜索路径 = 搜索路径;
+    auto 绝对 = buildNormalizedPath(absolutePath(路径));
+    上下文.已导入[绝对] = true;
+
+    string 文本;
+    try
+        文本 = readText(路径);
+    catch (Exception)
+        throw new Exception("无法读取源文件“" ~ 路径 ~ "”。请确认文件存在，且以 UTF-8 编码保存。");
+
+    auto 分析器 = new 顶层分析器(文本, 路径, 上下文, [绝对]);
+    分析器.分析();
+
+    auto 程序 = 节点.造(节点类.程序);
+    程序.子 = 分析器.函数集 ~ 分析器.语句集;
+    if (执行类型检查)
+        检查类型(程序);
+    return 程序;
+}

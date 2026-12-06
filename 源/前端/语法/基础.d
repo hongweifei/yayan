@@ -1,0 +1,217 @@
+module 前端.语法.基础;
+
+import std.conv : to;
+
+import 基础.诊断;
+import 前端.词法.词法单元;
+import 前端.词法.扫描器;
+import 前端.语法.编译状态;
+import 语言.内置;
+
+/// 词流、作用域与名称登记的共享状态。各分析层按职责继承本类。
+class 分析基础
+{
+    protected 词法器 词法;
+    protected 词[] 缓冲;
+    protected bool[string][] 变量域;
+    protected 编译上下文 上下文;
+    protected string[] 导入链;
+    protected string 文件;
+    protected int 函数深度;
+    protected int 循环深度;
+    /// 最近一次收句使用的结束符。语句组据此判断分号、逗号之后是否继续。
+    protected string 上一结束符;
+
+    this(string 文本, string 文件, 编译上下文 上下文, string[] 导入链)
+    {
+        this.词法 = new 词法器(文本);
+        this.文件 = 文件;
+        this.上下文 = 上下文;
+        this.导入链 = 导入链;
+    }
+
+    // 词流
+
+    protected 词 看(int k = 0)
+    {
+        while (缓冲.length <= k)
+            缓冲 ~= 词法.取词();
+        return 缓冲[k];
+    }
+
+    protected 词 取()
+    {
+        auto w = 看(0);
+        缓冲 = 缓冲[1 .. $];
+        return w;
+    }
+
+    protected bool 遇(string 键)
+    {
+        auto w = 看();
+        return w.类 == 词类.关键字 && w.键 == 键;
+    }
+
+    protected bool 遇标(string 文)
+    {
+        auto w = 看();
+        return w.类 == 词类.标点 && w.文 == 文;
+    }
+
+    protected bool 遇结束()
+    {
+        return 看().类 == 词类.结束;
+    }
+
+    protected void 期待(string 键, string 消息)
+    {
+        if (!遇(键))
+            抛错(看().行, 看().列, 消息);
+        取();
+    }
+
+    protected void 期待标(string 文, string 消息)
+    {
+        if (!遇标(文))
+            抛错(看().行, 看().列, 消息);
+        取();
+    }
+
+    /// 判断一个词是否直接结束句子。逗号还取决于后面的词。
+    protected bool 是句末(词 w)
+    {
+        return w.类 == 词类.标点 &&
+            (w.文 == "。" || w.文 == "？" || w.文 == "！" || w.文 == "；");
+    }
+
+    /// 判断一个词是否关闭当前语句组。
+    protected bool 是组末(词 w)
+    {
+        return w.类 == 词类.标点 &&
+            (w.文 == "。" || w.文 == "？" || w.文 == "！");
+    }
+
+    /// 结束一个语句。句号、问号、叹号与分号都可以结束当前语句；
+    /// 逗号在后续词开始一条语句时作为同组语句的分隔。
+    protected 词 结束句()
+    {
+        if (是句末(看()))
+        {
+            auto w = 取();
+            上一结束符 = w.文;
+            return w;
+        }
+        if (遇标("，") && 是语句开头(看(1)))
+        {
+            auto w = 取();
+            上一结束符 = w.文;
+            return w;
+        }
+        抛错(看().行, 看().列, "语句应以“。”“？”“！”或“；”结束。");
+        return 词.init;
+    }
+
+    protected bool 是语句开头(词 w)
+    {
+        if (w.类 != 词类.关键字)
+            return false;
+        switch (w.键)
+        {
+            case "设":
+            case "令":
+            case "输出":
+            case "如果":
+            case "当":
+            case "对":
+            case "返回":
+            case "跳出":
+            case "继续":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // 作用域
+
+    protected void 入域()
+    {
+        bool[string] 域;
+        变量域 ~= 域;
+    }
+
+    protected void 出域()
+    {
+        变量域 = 变量域[0 .. $ - 1];
+    }
+
+    protected bool 查变量(string 名)
+    {
+        foreach_reverse (域; 变量域)
+            if (名 in 域)
+                return true;
+        return false;
+    }
+
+    protected void 声明变量(string 名, int 行, int 列)
+    {
+        if (变量域.length == 0)
+            抛错(行, 列, "内部错误：缺少作用域。");
+        if (名 in 变量域[$ - 1])
+            抛错(行, 列, "名称“" ~ 名 ~ "”在同一作用域内重复声明。");
+        if (名 in 上下文.函数表)
+            抛错(行, 列, "名称“" ~ 名 ~ "”与已定义的函数同名。");
+        变量域[$ - 1][名] = true;
+        词法.登记名(名);
+    }
+
+    protected void 登记函数(string 名, int 行, int 列, int 参数个数)
+    {
+        if (名 in 上下文.函数表)
+            抛错(行, 列, "函数“" ~ 名 ~ "”已经定义。");
+        if (是内置函数(名))
+            抛错(行, 列, "函数名“" ~ 名 ~ "”与内置函数冲突。");
+        foreach (域; 变量域)
+        {
+            if (名 in 域)
+                抛错(行, 列, "函数名“" ~ 名 ~ "”与已声明的变量同名。");
+        }
+        上下文.函数表[名] = 参数个数;
+        词法.登记名(名);
+    }
+
+    protected void 检查实参(string 名, int 个数, int 行, int 列)
+    {
+        if (名 in 上下文.函数表)
+        {
+            int 应 = 上下文.函数表[名];
+            if (应 != 个数)
+                抛错(行, 列, "函数“" ~ 名 ~ "”需要 " ~ to!string(应) ~ " 个实参，却得到 " ~
+                    to!string(个数) ~ " 个。");
+        }
+    }
+
+    /// 读取“：类型”形式的类型标注。调用方应先确认当前词是冒号。
+    protected string 读类型标注()
+    {
+        auto 冒 = 看();
+        if (!(冒.类 == 词类.标点 && 冒.文 == "："))
+            抛错(冒.行, 冒.列, "类型标注应以“：”开始。");
+        取();
+        if (缓冲.length != 0)
+            抛错(冒.行, 冒.列, "内部错误：读取类型标注前有多余的预读词。");
+        return 词法.读取类型名();
+    }
+
+    /// 读取名称。若当前已有预读词，先回退到它的起点。
+    protected string 取名称(string[] 终止, bool 止于数字 = false)
+    {
+        if (缓冲.length > 0)
+        {
+            auto w = 缓冲[0];
+            缓冲.length = 0;
+            词法.复位(w.起, w.行, w.列);
+        }
+        return 词法.读取名称(终止, 止于数字);
+    }
+}

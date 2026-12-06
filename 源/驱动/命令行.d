@@ -1,0 +1,70 @@
+module 驱动.命令行;
+
+import std.stdio;
+
+/// 编译器版本号。帮助、版本命令与文档共用同一来源。
+enum 版本号 = "0.1";
+
+version (Windows)
+{
+    extern (Windows) int SetConsoleOutputCP(uint);
+    extern (Windows) int SetConsoleCP(uint);
+}
+
+/// 把控制台输入输出切换为 UTF-8，保证中文源码与错误信息正常显示。
+void 初始化控制台()
+{
+    version (Windows)
+    {
+        SetConsoleOutputCP(65001);
+        SetConsoleCP(65001);
+    }
+}
+
+void 打印帮助()
+{
+    writeln("雅言编译器 " ~ 版本号);
+    writeln("");
+    writeln("用法：");
+    writeln("  雅言 编译 源文件（可选：-o 输出文件；也可加 --保留C）");
+    writeln("  雅言 转译 源文件（可选：-o 输出文件）");
+    writeln("  雅言 语法树 源文件");
+    writeln("  雅言 版本");
+    writeln("  雅言 帮助");
+    writeln("");
+    writeln("说明：");
+    writeln("  “编译”把中文源码编译为原生可执行文件。");
+    writeln("  “转译”只生成 C 源码，便于检查中间结果。");
+    writeln("  “语法树”输出归一后的语法树 JSON。");
+}
+
+struct 选项
+{
+    string 源文件;
+    string 输出;
+    bool 保留C;
+}
+
+选项 解析选项(string[] 参数)
+{
+    选项 o;
+    for (size_t i = 0; i < 参数.length; ++i)
+    {
+        auto a = 参数[i];
+        if (a == "-o" || a == "--输出")
+        {
+            if (i + 1 >= 参数.length)
+                throw new Exception("“-o”之后应写输出文件名。");
+            o.输出 = 参数[++i];
+        }
+        else if (a == "--保留C")
+            o.保留C = true;
+        else if (o.源文件.length == 0)
+            o.源文件 = a;
+        else
+            throw new Exception("多余的参数“" ~ a ~ "”。");
+    }
+    if (o.源文件.length == 0)
+        throw new Exception("请给出源文件。");
+    return o;
+}

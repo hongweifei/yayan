@@ -1,0 +1,139 @@
+module 后端.C.生成基础;
+
+import std.array : appender, Appender;
+import std.conv : to;
+
+import 前端.语法.语法树;
+
+/// 一层循环的清理边界：体标记在每轮循环入口建立，循环标记只在计数循环和遍历循环中存在。
+struct 循环上下文
+{
+    string 体标记;
+    string 循环标记;
+    bool 有循环标记;
+}
+
+/// C 代码生成的共享状态：名称分配、作用域、临时变量、清理标记与缩进。
+class C生成基础
+{
+    protected string[string] 函数名;
+    protected string[string] 全局变量;
+    protected int 函数号;
+    protected int 变量号;
+    protected int 临时号;
+    protected int 标记号;
+    protected int 返回值号;
+    protected string[string][] 作用域;
+    protected string[] 标记栈;
+    protected 循环上下文[] 循环栈;
+    protected string 根标记;
+    protected int 缩进层;
+
+    /// 登记函数与全局变量，建立 C 标识符映射。
+    protected void 登记程序(const ref 节点 程序)
+    {
+        函数名 = null;
+        全局变量 = null;
+        函数号 = 0;
+        int 全局号 = 0;
+
+        foreach (n; 程序.子)
+        {
+            if (n.类 == 节点类.函数定义)
+            {
+                if (n.名 in 函数名)
+                    throw new Exception("函数“" ~ n.名 ~ "”重复定义。");
+                函数名[n.名] = "f" ~ to!string(++函数号);
+            }
+            else if (n.类 == 节点类.声明)
+            {
+                全局变量[n.名] = "g" ~ to!string(++全局号);
+            }
+        }
+    }
+
+    /// 生成 C 函数的参数表。带名形式用于定义，匿名形式用于前置声明。
+    protected string 函数签名(const string[] 参数, bool 带名 = false)
+    {
+        auto 签名 = appender!string;
+        if (参数.length == 0)
+        {
+            签名.put("void");
+            return 签名.data;
+        }
+        foreach (i, p; 参数)
+        {
+            if (i)
+                签名.put(", ");
+            签名.put(带名 ? "yy_value " ~ p : "yy_value");
+        }
+        return 签名.data;
+    }
+
+    /// 每个函数或主程序生成前重置局部状态。
+    protected void 重设函数状态()
+    {
+        作用域 = null;
+        变量号 = 0;
+        临时号 = 0;
+        标记号 = 0;
+        返回值号 = 0;
+        标记栈 = null;
+        循环栈 = null;
+        根标记 = null;
+        缩进层 = 0;
+    }
+
+    protected void 入域()
+    {
+        string[string] 域;
+        作用域 ~= 域;
+    }
+
+    protected void 出域()
+    {
+        作用域 = 作用域[0 .. $ - 1];
+    }
+
+    protected string 新变量(string 名)
+    {
+        auto c = "v" ~ to!string(++变量号);
+        作用域[$ - 1][名] = c;
+        return c;
+    }
+
+    protected string 查变量(string 名)
+    {
+        foreach_reverse (域; 作用域)
+        {
+            if (名 in 域)
+                return 域[名];
+        }
+        if (名 in 全局变量)
+            return 全局变量[名];
+        throw new Exception("内部错误：未找到变量“" ~ 名 ~ "”。");
+    }
+
+    protected string 新临时()
+    {
+        return "t" ~ to!string(++临时号);
+    }
+
+    protected string 新标记()
+    {
+        return "m" ~ to!string(++标记号);
+    }
+
+    protected string 新返回值()
+    {
+        return "r" ~ to!string(++返回值号);
+    }
+
+    protected void 发射(ref Appender!string b, string 行)
+    {
+        foreach (i; 0 .. 缩进层)
+            b.put("    ");
+        b.put(行);
+        b.put("\n");
+    }
+}

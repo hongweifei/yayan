@@ -1,0 +1,1007 @@
+/*
+ * 雅言运行库
+ * 由雅言编译器内嵌到生成的 C 源码开头，随程序一同编译。
+ * 值模型：空、数（双精度）、文（UTF-8 字符串）、真伪、表。
+ * 内存管理：引用计数负责常规回收，表循环收集器负责回收循环引用。
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+typedef struct yy_obj yy_obj;
+typedef struct yy_string yy_string;
+typedef struct yy_array yy_array;
+typedef struct yy_value yy_value;
+
+enum
+{
+    YY_KONG = 0,
+    YY_SHU,
+    YY_WEN,
+    YY_ZHENWEI,
+    YY_BIAO
+};
+
+struct yy_obj
+{
+    int rc;
+    int kind;
+    int gc_internal;
+    int gc_mark;
+    yy_obj *prev_all;
+    yy_obj *next_all;
+};
+
+struct yy_string
+{
+    yy_obj h;
+    char data[];
+};
+
+struct yy_array
+{
+    yy_obj h;
+    int len;
+    int cap;
+    yy_value *items;
+};
+
+struct yy_value
+{
+    int kind;
+    double num;
+    const char *text;
+    yy_obj *owner;
+    int boolean;
+    yy_array *array;
+};
+
+static int yy_line = 1;
+static yy_array *yy_arrays = NULL;
+static yy_value **yy_scope_slots = NULL;
+static size_t yy_scope_count = 0;
+static size_t yy_scope_cap = 0;
+static yy_value **yy_globals = NULL;
+static size_t yy_global_count = 0;
+static size_t yy_global_cap = 0;
+static int yy_collecting = 0;
+static int yy_gc_pause = 0;
+static int yy_cycle_hints = 0;
+static int yy_inited = 0;
+static long yy_live_arrays = 0;
+static long yy_live_strings = 0;
+
+static yy_value yy_retain(yy_value v);
+static void yy_release(yy_value v);
+static void yy_destroy(yy_obj *o);
+static void yy_collect_cycles(void);
+yy_value yy_add(yy_value a, yy_value b);
+
+void yy_set_line(int line)
+{
+    yy_line = line;
+}
+
+static void yy_alloc_fail(void)
+{
+    fputs("运行错误：内存不足。\n", stderr);
+    exit(3);
+}
+
+static void *yy_alloc(size_t n)
+{
+    void *p = malloc(n ? n : 1);
+    if (!p)
+        yy_alloc_fail();
+    return p;
+}
+
+static void yy_error(const char *fmt, ...)
+{
+    va_list ap;
+    fflush(stdout);
+    fprintf(stderr, "运行错误（第 %d 行）：", yy_line);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    exit(2);
+}
+
+static const char *yy_type_name(const yy_value *v)
+{
+    switch (v->kind)
+    {
+        case YY_KONG: return "空";
+        case YY_SHU: return "数";
+        case YY_WEN: return "文";
+        case YY_ZHENWEI: return "真伪";
+        case YY_BIAO: return "表";
+        default: return "未知";
+    }
+}
+
+static const char *yy_text_data(yy_value v)
+{
+    if (v.kind == YY_WEN && v.text)
+        return v.text;
+    return "";
+}
+
+yy_value yy_nil(void)
+{
+    yy_value v;
+    memset(&v, 0, sizeof v);
+    v.kind = YY_KONG;
+    return v;
+}
+
+yy_value yy_num(double n)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_SHU;
+    v.num = n;
+    return v;
+}
+
+yy_value yy_text_static(const char *s)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_WEN;
+    v.text = s ? s : "";
+    v.owner = NULL;
+    return v;
+}
+
+yy_value yy_text(const char *s)
+{
+    size_t n = s ? strlen(s) : 0;
+    yy_string *p = yy_alloc(sizeof *p + n + 1);
+    yy_value v = yy_nil();
+    p->h.rc = 1;
+    p->h.kind = YY_WEN;
+    p->h.gc_internal = 0;
+    p->h.gc_mark = 0;
+    p->h.prev_all = NULL;
+    p->h.next_all = NULL;
+    memcpy(p->data, s ? s : "", n);
+    p->data[n] = '\0';
+    v.kind = YY_WEN;
+    v.text = p->data;
+    v.owner = &p->h;
+    yy_live_strings++;
+    return v;
+}
+
+yy_value yy_bool(int b)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_ZHENWEI;
+    v.boolean = b ? 1 : 0;
+    return v;
+}
+
+static yy_value yy_retain(yy_value v)
+{
+    if (v.owner)
+        v.owner->rc++;
+    return v;
+}
+
+static void yy_destroy(yy_obj *o)
+{
+    if (!o)
+        return;
+    if (o->kind == YY_WEN)
+    {
+        yy_live_strings--;
+        free(o);
+        return;
+    }
+    if (o->kind == YY_BIAO)
+    {
+        yy_array *a = (yy_array *)o;
+        int i;
+        if (a->h.prev_all)
+            a->h.prev_all->next_all = a->h.next_all;
+        else
+            yy_arrays = (yy_array *)a->h.next_all;
+        if (a->h.next_all)
+            a->h.next_all->prev_all = a->h.prev_all;
+        yy_gc_pause++;
+        for (i = 0; i < a->len; i++)
+            yy_release(a->items[i]);
+        yy_gc_pause--;
+        free(a->items);
+        free(a);
+        yy_live_arrays--;
+    }
+}
+
+static void yy_release(yy_value v)
+{
+    yy_obj *o = v.owner;
+    if (!o)
+        return;
+    if (o->rc > 1)
+    {
+        o->rc--;
+        if (o->kind == YY_BIAO && !yy_collecting && yy_gc_pause == 0)
+        {
+            yy_cycle_hints++;
+            if (yy_cycle_hints >= 8)
+            {
+                yy_cycle_hints = 0;
+                yy_collect_cycles();
+            }
+        }
+        return;
+    }
+    o->rc = 0;
+    yy_destroy(o);
+}
+
+void yy_assign(yy_value *slot, yy_value value)
+{
+    yy_retain(value);
+    yy_release(*slot);
+    *slot = value;
+}
+
+void yy_increment(yy_value *slot)
+{
+    yy_value n = yy_add(*slot, yy_num(1.0));
+    yy_assign(slot, n);
+    yy_release(n);
+}
+
+size_t yy_scope_mark(void)
+{
+    return yy_scope_count;
+}
+
+void yy_scope_bind(yy_value *slot)
+{
+    if (yy_scope_count == yy_scope_cap)
+    {
+        yy_scope_cap = yy_scope_cap ? yy_scope_cap * 2 : 64;
+        yy_scope_slots = realloc(yy_scope_slots, sizeof(*yy_scope_slots) * yy_scope_cap);
+        if (!yy_scope_slots)
+            yy_alloc_fail();
+    }
+    yy_scope_slots[yy_scope_count++] = slot;
+}
+
+void yy_scope_release(size_t mark)
+{
+    while (yy_scope_count > mark)
+    {
+        yy_value *slot = yy_scope_slots[--yy_scope_count];
+        if (!slot)
+            continue;
+        yy_release(*slot);
+        *slot = yy_nil();
+    }
+}
+
+void yy_register_global(yy_value *slot)
+{
+    if (yy_global_count == yy_global_cap)
+    {
+        yy_global_cap = yy_global_cap ? yy_global_cap * 2 : 16;
+        yy_globals = realloc(yy_globals, sizeof(*yy_globals) * yy_global_cap);
+        if (!yy_globals)
+            yy_alloc_fail();
+    }
+    yy_globals[yy_global_count++] = slot;
+}
+
+static void yy_mark_array(yy_array *a)
+{
+    int i;
+    if (!a || a->h.gc_mark)
+        return;
+    a->h.gc_mark = 1;
+    for (i = 0; i < a->len; i++)
+    {
+        yy_value item = a->items[i];
+        if (item.kind == YY_BIAO && item.array)
+            yy_mark_array(item.array);
+    }
+}
+
+static void yy_collect_cycles(void)
+{
+    yy_array *a;
+    yy_array *next;
+    int i;
+
+    if (yy_collecting || yy_gc_pause != 0 || !yy_arrays)
+        return;
+    yy_collecting = 1;
+
+    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+    {
+        a->h.gc_internal = 0;
+        a->h.gc_mark = 0;
+    }
+
+    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+    {
+        for (i = 0; i < a->len; i++)
+        {
+            yy_value item = a->items[i];
+            if (item.kind == YY_BIAO && item.array)
+                item.array->h.gc_internal++;
+        }
+    }
+
+    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+    {
+        if (a->h.rc > a->h.gc_internal)
+            yy_mark_array(a);
+    }
+
+    a = yy_arrays;
+    while (a)
+    {
+        next = (yy_array *)a->h.next_all;
+        if (!a->h.gc_mark)
+        {
+            for (i = 0; i < a->len; i++)
+            {
+                yy_value item = a->items[i];
+                if (item.kind == YY_BIAO && item.array)
+                {
+                    if (item.array->h.gc_mark && item.array->h.rc > 0)
+                        item.array->h.rc--;
+                }
+                else
+                {
+                    yy_release(item);
+                }
+            }
+            free(a->items);
+            if (a->h.prev_all)
+                a->h.prev_all->next_all = a->h.next_all;
+            else
+                yy_arrays = (yy_array *)a->h.next_all;
+            if (a->h.next_all)
+                a->h.next_all->prev_all = a->h.prev_all;
+            free(a);
+            yy_live_arrays--;
+        }
+        a = next;
+    }
+
+    yy_collecting = 0;
+}
+
+typedef struct
+{
+    char *data;
+    size_t len;
+    size_t cap;
+} yy_buf;
+
+static void yy_buf_put(yy_buf *b, const char *s)
+{
+    size_t n = s ? strlen(s) : 0;
+    if (b->len + n + 1 > b->cap)
+    {
+        size_t cap = b->cap ? b->cap : 64;
+        while (cap < b->len + n + 1)
+            cap *= 2;
+        b->data = realloc(b->data, cap);
+        if (!b->data)
+            yy_alloc_fail();
+        b->cap = cap;
+    }
+    memcpy(b->data + b->len, s ? s : "", n);
+    b->len += n;
+    b->data[b->len] = '\0';
+}
+
+static yy_value yy_num_text(double n)
+{
+    char buf[64];
+    if (isfinite(n) && n == floor(n) && fabs(n) < 1e15)
+        snprintf(buf, sizeof buf, "%.0f", n);
+    else
+        snprintf(buf, sizeof buf, "%.15g", n);
+    return yy_text(buf);
+}
+
+static int yy_text_depth = 0;
+static yy_array *yy_text_stack[64];
+
+static yy_value yy_to_text(yy_value v)
+{
+    switch (v.kind)
+    {
+        case YY_KONG:
+            return yy_text_static("空");
+        case YY_SHU:
+            return yy_num_text(v.num);
+        case YY_WEN:
+            return yy_retain(v);
+        case YY_ZHENWEI:
+            return yy_text_static(v.boolean ? "真" : "假");
+        case YY_BIAO:
+        {
+            yy_buf b = {0};
+            int i;
+            for (i = 0; i < yy_text_depth; i++)
+            {
+                if (yy_text_stack[i] == v.array)
+                    yy_error("表含有循环引用，无法转为文本。");
+            }
+            if (yy_text_depth >= 64)
+                yy_error("表的嵌套过深。");
+            yy_text_stack[yy_text_depth++] = v.array;
+            yy_buf_put(&b, "表：");
+            for (i = 0; i < v.array->len; i++)
+            {
+                yy_value item;
+                if (i)
+                    yy_buf_put(&b, "、");
+                item = yy_to_text(v.array->items[i]);
+                yy_buf_put(&b, yy_text_data(item));
+                yy_release(item);
+            }
+            v = yy_text(b.data);
+            free(b.data);
+            yy_text_depth--;
+            return v;
+        }
+        default:
+            return yy_text_static("未知");
+    }
+}
+
+static yy_value yy_text_concat(yy_value a, yy_value b)
+{
+    yy_buf buf = {0};
+    yy_value r;
+    yy_buf_put(&buf, yy_text_data(a));
+    yy_buf_put(&buf, yy_text_data(b));
+    r = yy_text(buf.data);
+    free(buf.data);
+    return r;
+}
+
+void yy_print_value(yy_value v)
+{
+    yy_value text = yy_to_text(v);
+    fputs(yy_text_data(text), stdout);
+    yy_release(text);
+}
+
+void yy_print_newline(void)
+{
+    fputc('\n', stdout);
+}
+
+int yy_truth(yy_value v)
+{
+    switch (v.kind)
+    {
+        case YY_KONG: return 0;
+        case YY_SHU: return v.num != 0.0;
+        case YY_WEN: return yy_text_data(v)[0] != '\0';
+        case YY_ZHENWEI: return v.boolean;
+        case YY_BIAO: return v.array->len > 0;
+        default: return 0;
+    }
+}
+
+static void yy_need_num(const char *op, yy_value v)
+{
+    if (v.kind != YY_SHU)
+        yy_error("“%s”需要数，却得到“%s”。", op, yy_type_name(&v));
+}
+
+yy_value yy_add(yy_value a, yy_value b)
+{
+    if (a.kind == YY_SHU && b.kind == YY_SHU)
+        return yy_num(a.num + b.num);
+    if (a.kind == YY_WEN || b.kind == YY_WEN || a.kind == YY_BIAO || b.kind == YY_BIAO)
+    {
+        yy_value ta = yy_to_text(a);
+        yy_value tb = yy_to_text(b);
+        yy_value r = yy_text_concat(ta, tb);
+        yy_release(ta);
+        yy_release(tb);
+        return r;
+    }
+    yy_error("“%s”与“%s”不能相加。", yy_type_name(&a), yy_type_name(&b));
+    return yy_nil();
+}
+
+yy_value yy_sub(yy_value a, yy_value b)
+{
+    yy_need_num("减", a);
+    yy_need_num("减", b);
+    return yy_num(a.num - b.num);
+}
+
+yy_value yy_mul(yy_value a, yy_value b)
+{
+    yy_need_num("乘", a);
+    yy_need_num("乘", b);
+    return yy_num(a.num * b.num);
+}
+
+yy_value yy_div(yy_value a, yy_value b)
+{
+    yy_need_num("除", a);
+    yy_need_num("除", b);
+    if (b.num == 0.0)
+        yy_error("除数不能为零。");
+    return yy_num(a.num / b.num);
+}
+
+yy_value yy_mod(yy_value a, yy_value b)
+{
+    yy_need_num("余", a);
+    yy_need_num("余", b);
+    if (b.num == 0.0)
+        yy_error("取余的除数不能为零。");
+    return yy_num(fmod(a.num, b.num));
+}
+
+yy_value yy_pow(yy_value a, yy_value b)
+{
+    yy_need_num("幂", a);
+    yy_need_num("幂", b);
+    return yy_num(pow(a.num, b.num));
+}
+
+yy_value yy_neg(yy_value a)
+{
+    yy_need_num("负", a);
+    return yy_num(-a.num);
+}
+
+yy_value yy_not(yy_value a)
+{
+    return yy_bool(!yy_truth(a));
+}
+
+static int yy_cmp(yy_value a, yy_value b, int *ok)
+{
+    *ok = 1;
+    if (a.kind == YY_SHU && b.kind == YY_SHU)
+    {
+        if (a.num < b.num) return -1;
+        if (a.num > b.num) return 1;
+        return 0;
+    }
+    if (a.kind == YY_WEN && b.kind == YY_WEN)
+    {
+        int c = strcmp(yy_text_data(a), yy_text_data(b));
+        if (c < 0) return -1;
+        if (c > 0) return 1;
+        return 0;
+    }
+    *ok = 0;
+    return 0;
+}
+
+yy_value yy_eq(yy_value a, yy_value b)
+{
+    if (a.kind != b.kind)
+        return yy_bool(0);
+    switch (a.kind)
+    {
+        case YY_KONG: return yy_bool(1);
+        case YY_SHU: return yy_bool(a.num == b.num);
+        case YY_WEN: return yy_bool(strcmp(yy_text_data(a), yy_text_data(b)) == 0);
+        case YY_ZHENWEI: return yy_bool(a.boolean == b.boolean);
+        case YY_BIAO: return yy_bool(a.array == b.array);
+        default: return yy_bool(0);
+    }
+}
+
+yy_value yy_ne(yy_value a, yy_value b)
+{
+    yy_value e = yy_eq(a, b);
+    return yy_bool(!e.boolean);
+}
+
+static void yy_need_order(yy_value a, yy_value b, int ok)
+{
+    if (!ok)
+        yy_error("“%s”与“%s”不能比较大小。", yy_type_name(&a), yy_type_name(&b));
+}
+
+yy_value yy_lt(yy_value a, yy_value b)
+{
+    int ok;
+    int c = yy_cmp(a, b, &ok);
+    yy_need_order(a, b, ok);
+    return yy_bool(c < 0);
+}
+
+yy_value yy_le(yy_value a, yy_value b)
+{
+    int ok;
+    int c = yy_cmp(a, b, &ok);
+    yy_need_order(a, b, ok);
+    return yy_bool(c <= 0);
+}
+
+yy_value yy_gt(yy_value a, yy_value b)
+{
+    int ok;
+    int c = yy_cmp(a, b, &ok);
+    yy_need_order(a, b, ok);
+    return yy_bool(c > 0);
+}
+
+yy_value yy_ge(yy_value a, yy_value b)
+{
+    int ok;
+    int c = yy_cmp(a, b, &ok);
+    yy_need_order(a, b, ok);
+    return yy_bool(c >= 0);
+}
+
+yy_value yy_arr_new(void)
+{
+    yy_value v = yy_nil();
+    yy_array *a = yy_alloc(sizeof *a);
+    a->h.rc = 1;
+    a->h.kind = YY_BIAO;
+    a->h.gc_internal = 0;
+    a->h.gc_mark = 0;
+    a->h.prev_all = NULL;
+    a->h.next_all = (yy_obj *)yy_arrays;
+    if (yy_arrays)
+        yy_arrays->h.prev_all = &a->h;
+    yy_arrays = a;
+    a->len = 0;
+    a->cap = 0;
+    a->items = NULL;
+    v.kind = YY_BIAO;
+    v.array = a;
+    v.owner = &a->h;
+    yy_live_arrays++;
+    return v;
+}
+
+void yy_arr_push(yy_value arr, yy_value item)
+{
+    yy_array *a;
+    if (arr.kind != YY_BIAO)
+        yy_error("“追加”需要表，却得到“%s”。", yy_type_name(&arr));
+    a = arr.array;
+    if (a->len == a->cap)
+    {
+        a->cap = a->cap ? a->cap * 2 : 8;
+        a->items = realloc(a->items, sizeof(yy_value) * a->cap);
+        if (!a->items)
+            yy_alloc_fail();
+    }
+    yy_retain(item);
+    a->items[a->len++] = item;
+}
+
+static void yy_arr_set(yy_array *a, int i, yy_value item)
+{
+    yy_retain(item);
+    yy_release(a->items[i]);
+    a->items[i] = item;
+}
+
+int yy_arr_count(yy_value v)
+{
+    if (v.kind != YY_BIAO)
+        yy_error("遍历需要表，却得到“%s”。", yy_type_name(&v));
+    return v.array->len;
+}
+
+yy_value yy_arr_at_int(yy_value v, int i)
+{
+    if (v.kind != YY_BIAO)
+        yy_error("取项需要表，却得到“%s”。", yy_type_name(&v));
+    if (i < 0 || i >= v.array->len)
+        yy_error("第 %d 项超出范围。", i + 1);
+    return yy_retain(v.array->items[i]);
+}
+
+/* 内置函数 */
+
+typedef yy_value (*yy_builtin_fn)(yy_value *args, int argc);
+
+typedef struct
+{
+    const char *name;
+    int min;
+    int max;
+    yy_builtin_fn fn;
+} yy_builtin;
+
+static int yy_utf8_len(const char *s)
+{
+    int n = 0;
+    while (*s)
+    {
+        if (((unsigned char)*s & 0xC0) != 0x80)
+            n++;
+        s++;
+    }
+    return n;
+}
+
+static void yy_check_arity(const char *fname, int argc, int min, int max)
+{
+    if (argc < min || argc > max)
+    {
+        if (min == max)
+            yy_error("函数“%s”需要 %d 个参数，却得到 %d 个。", fname, min, argc);
+        else
+            yy_error("函数“%s”需要 %d 至 %d 个参数，却得到 %d 个。", fname, min, max, argc);
+    }
+}
+
+static yy_value yy_b_len(yy_value *a, int n)
+{
+    yy_check_arity("长度", n, 1, 1);
+    if (a[0].kind == YY_WEN)
+        return yy_num(yy_utf8_len(yy_text_data(a[0])));
+    if (a[0].kind == YY_BIAO)
+        return yy_num(a[0].array->len);
+    yy_error("“长度”需要文或表，却得到“%s”。", yy_type_name(&a[0]));
+    return yy_nil();
+}
+
+static yy_value yy_b_text(yy_value *a, int n)
+{
+    yy_check_arity("文本", n, 1, 1);
+    return yy_to_text(a[0]);
+}
+
+static yy_value yy_b_num(yy_value *a, int n)
+{
+    char *end;
+    double d;
+    yy_check_arity("数值", n, 1, 1);
+    if (a[0].kind == YY_SHU)
+        return a[0];
+    if (a[0].kind != YY_WEN)
+        yy_error("“数值”需要文或数，却得到“%s”。", yy_type_name(&a[0]));
+    d = strtod(yy_text_data(a[0]), &end);
+    while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
+        end++;
+    if (end == yy_text_data(a[0]) || *end != '\0')
+        yy_error("无法把“%s”解释为数。", yy_text_data(a[0]));
+    return yy_num(d);
+}
+
+static yy_value yy_b_type(yy_value *a, int n)
+{
+    yy_check_arity("类型", n, 1, 1);
+    return yy_text_static(yy_type_name(&a[0]));
+}
+
+static yy_value yy_b_item(yy_value *a, int n)
+{
+    yy_check_arity("项", n, 2, 2);
+    if (a[0].kind != YY_BIAO)
+        yy_error("“项”需要表，却得到“%s”。", yy_type_name(&a[0]));
+    if (a[1].kind != YY_SHU)
+        yy_error("“项”的序号应为数。");
+    return yy_arr_at_int(a[0], (int)a[1].num - 1);
+}
+
+static yy_value yy_b_setitem(yy_value *a, int n)
+{
+    yy_check_arity("置项", n, 3, 3);
+    if (a[0].kind != YY_BIAO)
+        yy_error("“置项”需要表，却得到“%s”。", yy_type_name(&a[0]));
+    if (a[1].kind != YY_SHU)
+        yy_error("“置项”的序号应为数。");
+    if ((int)a[1].num < 1 || (int)a[1].num > a[0].array->len)
+        yy_error("第 %d 项超出范围（共 %d 项）。", (int)a[1].num, a[0].array->len);
+    yy_arr_set(a[0].array, (int)a[1].num - 1, a[2]);
+    return yy_nil();
+}
+
+static yy_value yy_b_push(yy_value *a, int n)
+{
+    yy_check_arity("追加", n, 2, 2);
+    yy_arr_push(a[0], a[1]);
+    return yy_retain(a[0]);
+}
+
+static double yy_math_arg(const char *fname, yy_value *a)
+{
+    if (a[0].kind != YY_SHU)
+        yy_error("“%s”需要数，却得到“%s”。", fname, yy_type_name(&a[0]));
+    return a[0].num;
+}
+
+static yy_value yy_b_sqrt(yy_value *a, int n)
+{
+    double x;
+    yy_check_arity("开方", n, 1, 1);
+    x = yy_math_arg("开方", a);
+    if (x < 0)
+        yy_error("负数不能开平方。");
+    return yy_num(sqrt(x));
+}
+
+static yy_value yy_b_abs(yy_value *a, int n)
+{
+    yy_check_arity("绝对值", n, 1, 1);
+    return yy_num(fabs(yy_math_arg("绝对值", a)));
+}
+
+static yy_value yy_b_floor(yy_value *a, int n)
+{
+    yy_check_arity("向下取整", n, 1, 1);
+    return yy_num(floor(yy_math_arg("向下取整", a)));
+}
+
+static yy_value yy_b_ceil(yy_value *a, int n)
+{
+    yy_check_arity("向上取整", n, 1, 1);
+    return yy_num(ceil(yy_math_arg("向上取整", a)));
+}
+
+static yy_value yy_b_round(yy_value *a, int n)
+{
+    yy_check_arity("四舍五入", n, 1, 1);
+    return yy_num(round(yy_math_arg("四舍五入", a)));
+}
+
+static yy_value yy_b_sin(yy_value *a, int n)
+{
+    yy_check_arity("正弦", n, 1, 1);
+    return yy_num(sin(yy_math_arg("正弦", a)));
+}
+
+static yy_value yy_b_cos(yy_value *a, int n)
+{
+    yy_check_arity("余弦", n, 1, 1);
+    return yy_num(cos(yy_math_arg("余弦", a)));
+}
+
+static yy_value yy_b_tan(yy_value *a, int n)
+{
+    yy_check_arity("正切", n, 1, 1);
+    return yy_num(tan(yy_math_arg("正切", a)));
+}
+
+static yy_value yy_b_max(yy_value *a, int n)
+{
+    double x;
+    double y;
+    yy_check_arity("最大值", n, 2, 2);
+    x = yy_math_arg("最大值", a);
+    y = yy_math_arg("最大值", a + 1);
+    return yy_num(x > y ? x : y);
+}
+
+static yy_value yy_b_min(yy_value *a, int n)
+{
+    double x;
+    double y;
+    yy_check_arity("最小值", n, 2, 2);
+    x = yy_math_arg("最小值", a);
+    y = yy_math_arg("最小值", a + 1);
+    return yy_num(x < y ? x : y);
+}
+
+static yy_value yy_b_input(yy_value *a, int n)
+{
+    char buf[4096];
+    size_t len;
+    yy_check_arity("输入", n, 0, 0);
+    (void)a;
+    if (!fgets(buf, sizeof buf, stdin))
+        return yy_text_static("");
+    len = strlen(buf);
+    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
+        buf[--len] = '\0';
+    return yy_text(buf);
+}
+
+static yy_value yy_b_random(yy_value *a, int n)
+{
+    yy_check_arity("随机数", n, 0, 0);
+    (void)a;
+    return yy_num((double)rand() / ((double)RAND_MAX + 1.0));
+}
+
+static const yy_builtin yy_builtins[] = {
+    {"长度", 1, 1, yy_b_len},
+    {"文本", 1, 1, yy_b_text},
+    {"数值", 1, 1, yy_b_num},
+    {"类型", 1, 1, yy_b_type},
+    {"项", 2, 2, yy_b_item},
+    {"置项", 3, 3, yy_b_setitem},
+    {"追加", 2, 2, yy_b_push},
+    {"开方", 1, 1, yy_b_sqrt},
+    {"绝对值", 1, 1, yy_b_abs},
+    {"向下取整", 1, 1, yy_b_floor},
+    {"向上取整", 1, 1, yy_b_ceil},
+    {"四舍五入", 1, 1, yy_b_round},
+    {"正弦", 1, 1, yy_b_sin},
+    {"余弦", 1, 1, yy_b_cos},
+    {"正切", 1, 1, yy_b_tan},
+    {"最大值", 2, 2, yy_b_max},
+    {"最小值", 2, 2, yy_b_min},
+    {"输入", 0, 0, yy_b_input},
+    {"随机数", 0, 0, yy_b_random},
+};
+
+yy_value yy_call(const char *name, yy_value *args, int argc)
+{
+    size_t i;
+    for (i = 0; i < sizeof(yy_builtins) / sizeof(yy_builtins[0]); i++)
+    {
+        if (strcmp(yy_builtins[i].name, name) == 0)
+        {
+            yy_check_arity(name, argc, yy_builtins[i].min, yy_builtins[i].max);
+            return yy_builtins[i].fn(args, argc);
+        }
+    }
+    yy_error("没有名为“%s”的函数。", name);
+    return yy_nil();
+}
+
+void yy_init(void)
+{
+    if (yy_inited)
+        return;
+    yy_inited = 1;
+#ifdef _WIN32
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+#endif
+    srand((unsigned)time(NULL));
+}
+
+/* 诊断接口：返回当前存活的堆对象数，供运行库测试与调试使用。 */
+long yy_memory_live_arrays(void)
+{
+    return yy_live_arrays;
+}
+
+long yy_memory_live_strings(void)
+{
+    return yy_live_strings;
+}
+
+void yy_shutdown(void)
+{
+    size_t i;
+    for (i = 0; i < yy_global_count; i++)
+    {
+        if (!yy_globals[i])
+            continue;
+        yy_release(*yy_globals[i]);
+        *yy_globals[i] = yy_nil();
+    }
+    yy_scope_release(0);
+    yy_collect_cycles();
+    free(yy_scope_slots);
+    yy_scope_slots = NULL;
+    yy_scope_count = 0;
+    yy_scope_cap = 0;
+    free(yy_globals);
+    yy_globals = NULL;
+    yy_global_count = 0;
+    yy_global_cap = 0;
+}
