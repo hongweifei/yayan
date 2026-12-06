@@ -9,6 +9,7 @@ import 基础.诊断;
 import 前端.中文数字;
 import 前端.词法.词法单元;
 import 前端.词法.关键字;
+import 前端.词法.连接词;
 import 前端.词法.标点;
 import 语言.内置;
 import 语言.类型;
@@ -43,6 +44,8 @@ class 词法器
         if (this.源.length > 0 && this.源[0] == '\uFEFF')
             this.源 = this.源[1 .. $];
         this.关键字 = 建关键字表();
+        foreach (连接词; 连接词表)
+            登记名(连接词);
         foreach (名; 内置函数表)
             登记名(名);
         foreach (名, _; 内置常量)
