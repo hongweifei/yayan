@@ -3,7 +3,7 @@ module 驱动.命令行;
 import std.stdio;
 
 /// 编译器版本号。帮助、版本命令与文档共用同一来源。
-enum 版本号 = "0.8";
+enum 版本号 = "0.9";
 
 version (Windows)
 {

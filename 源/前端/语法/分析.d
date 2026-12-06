@@ -3,10 +3,12 @@ module 前端.语法.分析;
 import std.file : readText;
 import std.path : absolutePath, buildNormalizedPath;
 
+import 基础.诊断 : 设诊断语言;
 import 前端.语法.编译状态;
 import 前端.类型.检查;
 import 前端.语法.顶层;
 import 前端.语法.语法树;
+import 前端.语义.符号表 : 符号表;
 import 前端.语言.指令 : 解析语言指令;
 import 前端.语言.目录 : 取语言配置;
 
@@ -17,6 +19,7 @@ import 前端.语言.目录 : 取语言配置;
     string[][string] 包搜索路径 = null, string 语言 = "中文")
 {
     auto 上下文 = new 编译上下文;
+    上下文.符号 = new 符号表;
     auto 默认语言 = 取语言配置(语言);
     上下文.语言 = 默认语言;
     上下文.搜索路径 = 搜索路径;
@@ -32,12 +35,13 @@ import 前端.语言.目录 : 取语言配置;
 
     auto 解析 = 解析语言指令(文本, 默认语言);
     上下文.语言 = 解析.语言;
+    设诊断语言(解析.语言.名);
     auto 分析器 = new 顶层分析器(解析.文本, 路径, 上下文, [绝对], "", 解析.语言);
     分析器.分析();
 
     auto 程序 = 节点.造(节点类.程序);
     程序.子 = 分析器.函数集 ~ 分析器.语句集;
     if (执行类型检查)
-        检查类型(程序);
+        检查类型(程序, 上下文.符号);
     return 程序;
 }

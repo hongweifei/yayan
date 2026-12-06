@@ -5,28 +5,27 @@ import std.conv : to;
 import 基础.诊断;
 
 import 前端.语法.语法树;
+import 前端.语法.节点访问者 : 节点访问者, 接受;
+import 前端.语义.符号表 : 符号表;
 import 语言.内置;
 import 语言.类型;
 
-/// 用户函数的参数类型与推断出的返回类型。
-private struct 函数签名
+/// 对带有类型标注的程序做渐进静态检查。名称与作用域由语法分析登记，
+/// 本检查器只读取符号编号并填写推断出的类型。
+class 类型检查器 : 节点访问者
 {
-    string[] 参数类型;
-    string 返回类型;
-}
-
-/// 对带有类型标注的程序做渐进静态检查。未标注的变量与参数按“任意”处理。
-class 类型检查器
-{
-    private string[string] 全局类型;
-    private 函数签名[string] 函数表;
-    private string[string][] 局部域;
+    private 符号表 符号;
     private string[] 当前返回类型;
+    private string 推断结果;
+
+    this(符号表 符号)
+    {
+        this.符号 = 符号;
+    }
 
     void 检查(ref 节点 程序)
     {
         收集函数签名(程序);
-        收集全局类型(程序);
 
         // 函数体可以读取全局变量的类型，因此先检查函数。
         foreach (n; 程序.子)
@@ -39,13 +38,13 @@ class 类型检查器
         foreach (n; 程序.子)
         {
             if (n.类 == 节点类.声明)
-                检查声明(n, true);
+                检查声明(n);
         }
         foreach (n; 程序.子)
         {
             if (n.类 == 节点类.函数定义 || n.类 == 节点类.声明)
                 continue;
-            检查语句(n, true);
+            检查语句(n);
         }
     }
 
@@ -63,20 +62,21 @@ class 类型检查器
             string[] 参数类型;
             foreach (i, p; n.名表)
             {
-                string 类型 = i < n.类型表.length && n.类型表[i].length > 0
-                    ? n.类型表[i] : 任意类型;
+                string 类型;
+                if (i < n.参数符号.length && n.参数符号[i] > 0)
+                    类型 = 符号.取(n.参数符号[i]).类型;
+                if (类型.length == 0 && i < n.类型表.length)
+                    类型 = n.类型表[i];
+                if (类型.length == 0)
+                    类型 = 任意类型;
                 参数类型 ~= 类型;
             }
-            函数表[函数标识(n)] = 函数签名(参数类型, 任意类型);
-        }
-    }
-
-    private void 收集全局类型(ref 节点 程序)
-    {
-        foreach (n; 程序.子)
-        {
-            if (n.类 == 节点类.声明)
-                全局类型[n.名] = n.类型.length > 0 ? n.类型 : 任意类型;
+            auto 编号 = n.符号;
+            if (编号 > 0)
+            {
+                符号.取(编号).参数类型 = 参数类型;
+                符号.取(编号).返回类型 = 任意类型;
+            }
         }
     }
 
@@ -84,18 +84,10 @@ class 类型检查器
     {
         auto 旧返回 = 当前返回类型;
         当前返回类型 = [];
-        入域();
-        foreach (i, p; n.名表)
-        {
-            string 类型 = i < n.类型表.length && n.类型表[i].length > 0
-                ? n.类型表[i] : 任意类型;
-            声明(p, 类型);
-        }
         检查块(n.子[0]);
-        出域();
         auto 返回 = 汇总返回类型();
-        if (auto p = 函数标识(n) in 函数表)
-            p.返回类型 = 返回;
+        if (n.符号 > 0)
+            符号.取(n.符号).返回类型 = 返回;
         当前返回类型 = 旧返回;
     }
 
@@ -112,142 +104,186 @@ class 类型检查器
         return 结果;
     }
 
-    private void 检查语句(ref 节点 n, bool 顶层)
+    private void 检查语句(ref 节点 n)
     {
-        switch (n.类)
-        {
-            case 节点类.声明:
-                检查声明(n, 顶层);
-                break;
-            case 节点类.赋值:
-            {
-                auto 目标 = 查类型(n.名);
-                auto 源 = 推断(n.子[0]);
-                if (!可赋值(目标, 源))
-                    类型错误(n, "类型不匹配：变量“" ~ n.名 ~ "”声明为“" ~ 目标 ~
-                        "”，却得到“" ~ 源 ~ "”。");
-                break;
-            }
-            case 节点类.输出:
-                foreach (a; n.子)
-                    推断(a);
-                break;
-            case 节点类.条件:
-                推断(n.子[0]);
-                检查块(n.子[1]);
-                if (n.子.length > 2)
-                    检查块(n.子[2]);
-                break;
-            case 节点类.当循环:
-                推断(n.子[0]);
-                检查块(n.子[1]);
-                break;
-            case 节点类.计数循环:
-            {
-                auto 起 = 推断(n.子[0]);
-                auto 止 = 推断(n.子[1]);
-                要求数值(n.子[0], 起, "计数循环的起点");
-                要求数值(n.子[1], 止, "计数循环的终点");
-                入域();
-                声明(n.名, 数类型);
-                检查块(n.子[2]);
-                出域();
-                break;
-            }
-            case 节点类.遍历循环:
-            {
-                auto 表 = 推断(n.子[0]);
-                要求表(n.子[0], 表, "遍历循环");
-                入域();
-                声明(n.名, 任意类型);
-                检查块(n.子[1]);
-                出域();
-                break;
-            }
-            case 节点类.返回:
-                当前返回类型 ~= 推断(n.子[0]);
-                break;
-            case 节点类.跳出:
-            case 节点类.继续:
-                break;
-            case 节点类.注释:
-                break;
-            case 节点类.表达式语句:
-                推断(n.子[0]);
-                break;
-            case 节点类.函数定义:
-                break;
-            case 节点类.程序:
-            case 节点类.语句组:
-                检查块(n);
-                break;
-            default:
-                抛错(n.行, n.列, "内部错误：表达式出现在语句位置。");
-        }
+        接受(n, this);
     }
 
-    private void 检查声明(ref 节点 n, bool 顶层)
+    void 访问程序(ref 节点 n)
+    {
+        检查块(n);
+    }
+
+    void 访问语句组(ref 节点 n)
+    {
+        检查块(n);
+    }
+
+    void 访问声明(ref 节点 n)
+    {
+        检查声明(n);
+    }
+
+    void 访问赋值(ref 节点 n)
+    {
+        string 目标 = n.符号 > 0 ? 符号.取(n.符号).类型 : 任意类型;
+        if (目标.length == 0)
+            目标 = 任意类型;
+        auto 源 = 推断(n.子[0]);
+        if (!可赋值(目标, 源))
+            类型错误(n, "类型不匹配：变量“" ~ n.名 ~ "”声明为“" ~ 目标 ~
+                "”，却得到“" ~ 源 ~ "”。");
+    }
+
+    void 访问输出(ref 节点 n)
+    {
+        foreach (a; n.子)
+            推断(a);
+    }
+
+    void 访问条件(ref 节点 n)
+    {
+        推断(n.子[0]);
+        检查块(n.子[1]);
+        if (n.子.length > 2)
+            检查块(n.子[2]);
+    }
+
+    void 访问当循环(ref 节点 n)
+    {
+        推断(n.子[0]);
+        检查块(n.子[1]);
+    }
+
+    void 访问计数循环(ref 节点 n)
+    {
+        auto 起 = 推断(n.子[0]);
+        auto 止 = 推断(n.子[1]);
+        要求数值(n.子[0], 起, "计数循环的起点");
+        要求数值(n.子[1], 止, "计数循环的终点");
+        检查块(n.子[2]);
+    }
+
+    void 访问遍历循环(ref 节点 n)
+    {
+        auto 表 = 推断(n.子[0]);
+        要求表(n.子[0], 表, "遍历循环");
+        检查块(n.子[1]);
+    }
+
+    void 访问函数定义(ref 节点 n)
+    {
+    }
+
+    void 访问返回(ref 节点 n)
+    {
+        当前返回类型 ~= 推断(n.子[0]);
+    }
+
+    void 访问跳出(ref 节点 n)
+    {
+    }
+
+    void 访问继续(ref 节点 n)
+    {
+    }
+
+    void 访问注释(ref 节点 n)
+    {
+    }
+
+    void 访问表达式语句(ref 节点 n)
+    {
+        推断(n.子[0]);
+    }
+
+    private void 检查声明(ref 节点 n)
     {
         auto 源 = n.子.length > 0 ? 推断(n.子[0]) : (n.类型 == 表类型 ? 表类型 : 空类型);
         auto 目标 = n.类型.length > 0 ? n.类型 : 任意类型;
         if (n.类型.length > 0 && !可赋值(目标, 源))
             类型错误(n, "类型不匹配：变量“" ~ n.名 ~ "”声明为“" ~ 目标 ~
                 "”，却得到“" ~ 源 ~ "”。");
-        if (!顶层)
-            声明(n.名, 目标);
+        if (n.符号 > 0 && n.类型.length > 0)
+            符号.设类型(n.符号, n.类型);
     }
 
     private void 检查块(ref 节点 n)
     {
-        入域();
         foreach (s; n.子)
-            检查语句(s, false);
-        出域();
+            检查语句(s);
     }
 
     private string 推断(ref 节点 n)
     {
-        switch (n.类)
+        推断结果 = "";
+        接受(n, this);
+        return 推断结果;
+    }
+
+    void 访问字面数(ref 节点 n)
+    {
+        推断结果 = 数类型;
+    }
+
+    void 访问字面文(ref 节点 n)
+    {
+        推断结果 = 文类型;
+    }
+
+    void 访问字面真伪(ref 节点 n)
+    {
+        推断结果 = 真伪类型;
+    }
+
+    void 访问字面空(ref 节点 n)
+    {
+        推断结果 = 空类型;
+    }
+
+    void 访问名称(ref 节点 n)
+    {
+        if (n.符号 > 0)
         {
-            case 节点类.字面数:
-                return 数类型;
-            case 节点类.字面文:
-                return 文类型;
-            case 节点类.字面真伪:
-                return 真伪类型;
-            case 节点类.字面空:
-                return 空类型;
-            case 节点类.名称:
-            {
-                string 类型;
-                if (查类型(n.名, 类型))
-                    return 类型;
-                if (是内置常量(n.名))
-                    return 数类型;
-                return 任意类型;
-            }
-            case 节点类.一元:
-            {
-                auto 类型 = 推断(n.子[0]);
-                if (n.名 == "负")
-                {
-                    要求数值(n.子[0], 类型, "“负”");
-                    return 数类型;
-                }
-                return 真伪类型;
-            }
-            case 节点类.二元:
-                return 推断二元(n);
-            case 节点类.调用:
-                return 推断调用(n);
-            case 节点类.表字面:
-                foreach (a; n.子)
-                    推断(a);
-                return 表类型;
-            default:
-                抛错(n.行, n.列, "内部错误：这里应为表达式。");
-                return 任意类型;
+            auto 类型 = 符号.取(n.符号).类型;
+            推断结果 = 类型.length > 0 ? 类型 : 任意类型;
+            return;
         }
+        if (是内置常量(n.名))
+        {
+            推断结果 = 数类型;
+            return;
+        }
+        抛错(n.行, n.列, "未定义的名称“" ~ n.名 ~ "”。");
+    }
+
+    void 访问一元(ref 节点 n)
+    {
+        auto 类型 = 推断(n.子[0]);
+        if (n.名 == "负")
+        {
+            要求数值(n.子[0], 类型, "“负”");
+            推断结果 = 数类型;
+            return;
+        }
+        推断结果 = 真伪类型;
+    }
+
+    void 访问二元(ref 节点 n)
+    {
+        推断结果 = 推断二元(n);
+    }
+
+    void 访问调用(ref 节点 n)
+    {
+        推断结果 = 推断调用(n);
+    }
+
+    void 访问表字面(ref 节点 n)
+    {
+        foreach (a; n.子)
+            推断(a);
+        推断结果 = 表类型;
     }
 
     private string 推断二元(ref 节点 n)
@@ -294,11 +330,12 @@ class 类型检查器
 
     private string 推断调用(ref 节点 n)
     {
-        if (auto p = 函数标识(n) in 函数表)
+        auto 编号 = 符号.函数(函数标识(n));
+        if (编号 > 0)
         {
-            auto 签名 = *p;
+            auto 签名 = 符号.取(编号);
             检查实参(n, 签名.参数类型, "函数“" ~ n.名 ~ "”");
-            return 签名.返回类型;
+            return 签名.返回类型.length > 0 ? 签名.返回类型 : 任意类型;
         }
         return 推断内置调用(n);
     }
@@ -405,53 +442,11 @@ class 类型检查器
     {
         抛错(n.行, n.列, 消息);
     }
-
-    private void 入域()
-    {
-        string[string] 域;
-        局部域 ~= 域;
-    }
-
-    private void 出域()
-    {
-        局部域 = 局部域[0 .. $ - 1];
-    }
-
-    private void 声明(string 名, string 类型)
-    {
-        if (局部域.length == 0)
-            return;
-        局部域[$ - 1][名] = 类型;
-    }
-
-    private string 查类型(string 名)
-    {
-        string 类型;
-        return 查类型(名, 类型) ? 类型 : 任意类型;
-    }
-
-    private bool 查类型(string 名, out string 类型)
-    {
-        foreach_reverse (域; 局部域)
-        {
-            if (名 in 域)
-            {
-                类型 = 域[名];
-                return true;
-            }
-        }
-        if (名 in 全局类型)
-        {
-            类型 = 全局类型[名];
-            return true;
-        }
-        return false;
-    }
 }
 
 /// 对完整语法树执行渐进类型检查。
-void 检查类型(ref 节点 程序)
+void 检查类型(ref 节点 程序, 符号表 符号)
 {
-    auto 检查器 = new 类型检查器;
+    auto 检查器 = new 类型检查器(符号);
     检查器.检查(程序);
 }

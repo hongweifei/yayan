@@ -11,6 +11,7 @@ import 前端.词法.扫描器;
 import 前端.语言.配置;
 import 前端.语言.目录;
 import 前端.语法.编译状态;
+import 前端.语义.符号表 : 符号表, 符号种类;
 import 语言.内置;
 
 /// 词流、作用域与名称登记的共享状态。各分析层按职责继承本类。
@@ -19,7 +20,7 @@ class 分析基础
     protected 词法器 词法;
     protected 语言配置 语言;
     protected 词[] 缓冲;
-    protected bool[string][] 变量域;
+    protected int[string][] 变量域;
     protected 编译上下文 上下文;
     protected string[] 导入链;
     protected string 文件;
@@ -45,6 +46,8 @@ class 分析基础
         this.词法 = new 词法器(文本, 配置);
         this.文件 = 文件;
         this.上下文 = 上下文;
+        if (this.上下文.符号 is null)
+            this.上下文.符号 = new 符号表;
         this.导入链 = 导入链;
         this.命名空间 = 命名空间;
         if (命名空间.length > 0)
@@ -184,7 +187,7 @@ class 分析基础
 
     protected void 入域()
     {
-        bool[string] 域;
+        int[string] 域;
         变量域 ~= 域;
     }
 
@@ -193,15 +196,16 @@ class 分析基础
         变量域 = 变量域[0 .. $ - 1];
     }
 
-    protected bool 查变量(string 名)
+    protected int 查变量符号(string 名)
     {
         foreach_reverse (域; 变量域)
             if (名 in 域)
-                return true;
-        return false;
+                return 域[名];
+        return 0;
     }
 
-    protected void 声明变量(string 名, int 行, int 列)
+    protected int 声明变量(string 名, string 类型, int 行, int 列,
+        符号种类 种类 = 符号种类.局部变量)
     {
         if (变量域.length == 0)
             抛错(行, 列, "内部错误：缺少作用域。");
@@ -209,8 +213,25 @@ class 分析基础
             抛错(行, 列, "名称“" ~ 名 ~ "”在同一作用域内重复声明。");
         if (是用户函数(名))
             抛错(行, 列, "名称“" ~ 名 ~ "”与已定义的函数同名。");
-        变量域[$ - 1][名] = true;
+        auto 实际种类 = 种类;
+        if (种类 == 符号种类.局部变量 && 变量域.length == 1)
+            实际种类 = 符号种类.全局变量;
+        auto 编号 = 上下文.符号.添加变量(名, 类型, 实际种类, 行, 列);
+        变量域[$ - 1][名] = 编号;
         词法.登记名(名);
+        return 编号;
+    }
+
+    /// 函数参数在符号表中保留“参数”种类，区别于普通局部变量。
+    protected int 声明参数(string 名, string 类型, int 行, int 列)
+    {
+        return 声明变量(名, 类型, 行, 列, 符号种类.参数);
+    }
+
+    /// 循环变量在符号表中保留“循环变量”种类。
+    protected int 声明循环变量(string 名, string 类型, int 行, int 列)
+    {
+        return 声明变量(名, 类型, 行, 列, 符号种类.循环变量);
     }
 
     /// 当前模块内函数的完整键。根模块没有命名空间，键就是裸函数名。
@@ -231,40 +252,47 @@ class 分析基础
 
     protected bool 是用户函数(string 名)
     {
-        if (本地函数键(名) in 上下文.函数表)
+        if (上下文.符号.函数(本地函数键(名)) > 0)
             return true;
         if (名 in 可见函数 && 可见函数[名].length > 0)
             return true;
         return false;
     }
 
-    protected bool 是已知函数(string 名)
+    protected bool 是内置函数名(string 名)
     {
-        return 是用户函数(名) || 是内置函数(名);
+        return 是内置函数(语言.规范标准名(名));
     }
 
-    protected void 登记函数(string 名, int 行, int 列, int 参数个数)
+    protected bool 是已知函数(string 名)
+    {
+        return 是用户函数(名) || 是内置函数名(名);
+    }
+
+    protected int 登记函数(string 名, int 行, int 列, int 参数个数)
     {
         auto 键 = 本地函数键(名);
-        if (键 in 上下文.函数表)
+        if (上下文.符号.函数(键) > 0)
             抛错(行, 列, "函数“" ~ 名 ~ "”已经定义。");
-        if (是内置函数(名))
+        if (是内置函数名(名))
             抛错(行, 列, "函数名“" ~ 名 ~ "”与内置函数冲突。");
         foreach (域; 变量域)
         {
             if (名 in 域)
                 抛错(行, 列, "函数名“" ~ 名 ~ "”与已声明的变量同名。");
         }
-        上下文.函数表[键] = 参数个数;
+        auto 编号 = 上下文.符号.添加函数(名, 键, 参数个数, 行, 列);
         加可见函数(名, 键);
         词法.登记名(名);
+        return 编号;
     }
 
     protected void 检查实参(string 显示名, string 函数键, int 个数, int 行, int 列)
     {
-        if (函数键 in 上下文.函数表)
+        auto 编号 = 上下文.符号.函数(函数键);
+        if (编号 > 0)
         {
-            int 应 = 上下文.函数表[函数键];
+            int 应 = 上下文.符号.取(编号).参数个数;
             if (应 != 个数)
                 抛错(行, 列, "函数“" ~ 显示名 ~ "”需要 " ~ to!string(应) ~ " 个实参，却得到 " ~
                     to!string(个数) ~ " 个。");
@@ -295,24 +323,47 @@ class 分析基础
     }
 
     /// 把源级函数名解析为完整函数键。裸名在当前模块与可见模块中查找。
-    protected string 解析函数引用(string 名, int 行, int 列)
+    /// 标准库与内置函数的本地写法在查找时映射为中文规范名；标准库调用以规范
+    /// 函数键交给后端，调用节点保留源级名称供诊断，内置函数别名同步为规范名。
+    protected string 解析函数引用(ref string 名, int 行, int 列)
     {
         if (名.canFind("·"))
         {
             auto 段 = 名.split("·");
-            auto 函数名 = 段[$ - 1];
-            auto 前缀 = 段[0 .. $ - 1].join("·");
-            if (!(前缀 in 可见命名空间))
+            auto 末段 = 段[$ - 1];
+            auto 源前缀 = 段[0 .. $ - 1].join("·");
+
+            string 规范前缀;
+            if (源前缀 in 可见命名空间)
+                规范前缀 = 可见命名空间[源前缀];
+            else
+            {
+                string[] 规范段;
+                foreach (s; 段[0 .. $ - 1])
+                    规范段 ~= 语言.规范模块名(s);
+                auto 译前缀 = 规范段.join("·");
+                if (译前缀 in 可见命名空间)
+                    规范前缀 = 可见命名空间[译前缀];
+            }
+            if (规范前缀.length == 0)
                 抛错(行, 列, "没有名为“" ~ 名 ~ "”的函数。");
-            auto 规范 = 可见命名空间[前缀];
-            auto 键 = 规范.length > 0 ? 规范 ~ "·" ~ 函数名 : 函数名;
-            if (键 in 上下文.函数表)
+
+            auto 键 = 规范前缀.length > 0 ? 规范前缀 ~ "·" ~ 末段 : 末段;
+            if (上下文.符号.函数(键) > 0)
                 return 键;
+
+            auto 规范函数 = 语言.规范标准名(末段);
+            if (规范函数 != 末段)
+            {
+                键 = 规范前缀.length > 0 ? 规范前缀 ~ "·" ~ 规范函数 : 规范函数;
+                if (上下文.符号.函数(键) > 0)
+                    return 键;
+            }
             抛错(行, 列, "没有名为“" ~ 名 ~ "”的函数。");
         }
 
         auto 本地 = 本地函数键(名);
-        if (本地 in 上下文.函数表)
+        if (上下文.符号.函数(本地) > 0)
             return 本地;
         if (名 in 可见函数)
         {
@@ -320,21 +371,46 @@ class 分析基础
             if (候选.length == 1)
                 return 候选[0];
             if (候选.length > 1)
+                报歧义(名, 候选, 行, 列);
+        }
+
+        auto 规范名 = 语言.规范标准名(名);
+        if (规范名 != 名)
+        {
+            auto 规范本地 = 本地函数键(规范名);
+            if (上下文.符号.函数(规范本地) > 0)
+                return 规范本地;
+            if (规范名 in 可见函数)
             {
-                string 列表;
-                foreach (i, 键; 候选)
-                {
-                    if (i > 0)
-                        列表 ~= "、";
-                    列表 ~= 键;
-                }
-                抛错(行, 列, "函数“" ~ 名 ~ "”在多个模块中定义：" ~ 列表 ~ "。请写完整限定名。");
+                auto 候选 = 可见函数[规范名];
+                if (候选.length == 1)
+                    return 候选[0];
+                if (候选.length > 1)
+                    报歧义(规范名, 候选, 行, 列);
+            }
+            if (是内置函数(规范名))
+            {
+                名 = 规范名;
+                return "";
             }
         }
+
         if (是内置函数(名))
             return "";
         抛错(行, 列, "没有名为“" ~ 名 ~ "”的函数。");
         return "";
+    }
+
+    private void 报歧义(string 名, string[] 候选, int 行, int 列)
+    {
+        string 列表;
+        foreach (i, 键; 候选)
+        {
+            if (i > 0)
+                列表 ~= "、";
+            列表 ~= 键;
+        }
+        抛错(行, 列, "函数“" ~ 名 ~ "”在多个模块中定义：" ~ 列表 ~ "。请写完整限定名。");
     }
 
     /// 判断名称之后是否紧跟“（类型）”形式的类型标注。调用前词法缓冲区应为空。

@@ -5,104 +5,117 @@ import std.conv : to;
 
 import 后端.C.字面量;
 import 后端.C.生成基础;
+import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语法.语法树;
 import 语言.内置;
 
 /// 表达式生成：字面量、名称、一元、二元、调用、表字面与短路运算。
-class C表达式生成器 : C生成基础
+abstract class C表达式生成器 : C生成基础, 节点访问者
 {
-    protected string 求值(ref Appender!string b, const ref 节点 n)
+    protected Appender!string* 当前缓冲;
+    private string 求值结果;
+
+    protected string 求值(ref Appender!string b, ref 节点 n)
     {
-        final switch (n.类)
-        {
-            case 节点类.字面数:
-                return "yy_num(" ~ 双精度字面量(n.数) ~ ")";
-
-            case 节点类.字面文:
-                return "yy_text_static(" ~ C字符串(n.文) ~ ")";
-
-            case 节点类.字面真伪:
-                return n.布尔 ? "yy_bool(1)" : "yy_bool(0)";
-
-            case 节点类.字面空:
-                return "yy_nil()";
-
-            case 节点类.名称:
-                if (是内置常量(n.名))
-                    return "yy_num(" ~ 内置常量[n.名] ~ ")";
-                return 临时值(b, "yy_retain(" ~ 查变量(n.名) ~ ")");
-
-            case 节点类.一元:
-            {
-                auto a = 求值(b, n.子[0]);
-                auto 调 = n.名 == "负" ? "yy_neg" : "yy_not";
-                return 临时值(b, 调 ~ "(" ~ a ~ ")");
-            }
-
-            case 节点类.二元:
-                return 求二元(b, n);
-
-            case 节点类.调用:
-            {
-                string[] 实参;
-                foreach (a; n.子)
-                    实参 ~= 求值(b, a);
-                auto 调用 = appender!string;
-                auto 键 = 函数标识(n);
-                if (键 in 函数名)
-                {
-                    调用.put(函数名[键]);
-                    调用.put("(");
-                    foreach (i, a; 实参)
-                    {
-                        if (i)
-                            调用.put(", ");
-                        调用.put(a);
-                    }
-                    调用.put(")");
-                }
-                else
-                {
-                    auto 数组 = appender!string;
-                    if (实参.length == 0)
-                        数组.put("NULL");
-                    else
-                    {
-                        数组.put("(yy_value[]){");
-                        foreach (i, a; 实参)
-                        {
-                            if (i)
-                                数组.put(", ");
-                            数组.put(a);
-                        }
-                        数组.put("}");
-                    }
-                    调用.put("yy_call(" ~ C字符串(n.名) ~ ", " ~ 数组.data ~ ", " ~
-                        to!string(实参.length) ~ ")");
-                }
-                return 临时值(b, 调用.data);
-            }
-
-            case 节点类.表字面:
-            {
-                auto t = 临时值(b, "yy_arr_new()");
-                foreach (a; n.子)
-                {
-                    auto v = 求值(b, a);
-                    发射(b, "yy_arr_push(" ~ t ~ ", " ~ v ~ ");");
-                }
-                return t;
-            }
-
-            case 节点类.程序, 节点类.语句组, 节点类.声明, 节点类.赋值, 节点类.输出,
-                 节点类.条件, 节点类.当循环, 节点类.计数循环, 节点类.遍历循环,
-                 节点类.函数定义, 节点类.返回, 节点类.跳出, 节点类.继续, 节点类.注释,
-                 节点类.表达式语句:
-                throw new Exception("内部错误：语句出现在表达式位置。");
-        }
+        当前缓冲 = &b;
+        求值结果 = "";
+        接受(n, this);
+        return 求值结果;
     }
 
-    protected string 求二元(ref Appender!string b, const ref 节点 n)
+    void 访问字面数(ref 节点 n)
+    {
+        求值结果 = "yy_num(" ~ 双精度字面量(n.数) ~ ")";
+    }
+
+    void 访问字面文(ref 节点 n)
+    {
+        求值结果 = "yy_text_static(" ~ C字符串(n.文) ~ ")";
+    }
+
+    void 访问字面真伪(ref 节点 n)
+    {
+        求值结果 = n.布尔 ? "yy_bool(1)" : "yy_bool(0)";
+    }
+
+    void 访问字面空(ref 节点 n)
+    {
+        求值结果 = "yy_nil()";
+    }
+
+    void 访问名称(ref 节点 n)
+    {
+        if (是内置常量(n.名))
+            求值结果 = "yy_num(" ~ 内置常量[n.名] ~ ")";
+        else
+            求值结果 = 临时值(*当前缓冲, "yy_retain(" ~ 查变量(n.名) ~ ")");
+    }
+
+    void 访问一元(ref 节点 n)
+    {
+        auto a = 求值(*当前缓冲, n.子[0]);
+        auto 调 = n.名 == "负" ? "yy_neg" : "yy_not";
+        求值结果 = 临时值(*当前缓冲, 调 ~ "(" ~ a ~ ")");
+    }
+
+    void 访问二元(ref 节点 n)
+    {
+        求值结果 = 求二元(*当前缓冲, n);
+    }
+
+    void 访问调用(ref 节点 n)
+    {
+        string[] 实参;
+        foreach (a; n.子)
+            实参 ~= 求值(*当前缓冲, a);
+        auto 调用 = appender!string;
+        auto 键 = 函数标识(n);
+        if (键 in 函数名)
+        {
+            调用.put(函数名[键]);
+            调用.put("(");
+            foreach (i, a; 实参)
+            {
+                if (i)
+                    调用.put(", ");
+                调用.put(a);
+            }
+            调用.put(")");
+        }
+        else
+        {
+            auto 数组 = appender!string;
+            if (实参.length == 0)
+                数组.put("NULL");
+            else
+            {
+                数组.put("(yy_value[]){");
+                foreach (i, a; 实参)
+                {
+                    if (i)
+                        数组.put(", ");
+                    数组.put(a);
+                }
+                数组.put("}");
+            }
+            调用.put("yy_call(" ~ C字符串(n.名) ~ ", " ~ 数组.data ~ ", " ~
+                to!string(实参.length) ~ ")");
+        }
+        求值结果 = 临时值(*当前缓冲, 调用.data);
+    }
+
+    void 访问表字面(ref 节点 n)
+    {
+        auto t = 临时值(*当前缓冲, "yy_arr_new()");
+        foreach (a; n.子)
+        {
+            auto v = 求值(*当前缓冲, a);
+            发射(*当前缓冲, "yy_arr_push(" ~ t ~ ", " ~ v ~ ");");
+        }
+        求值结果 = t;
+    }
+
+    protected string 求二元(ref Appender!string b, ref 节点 n)
     {
         if (n.名 == "且" || n.名 == "或")
             return 求短路(b, n);
@@ -140,7 +153,7 @@ class C表达式生成器 : C生成基础
         return t;
     }
 
-    protected string 求短路(ref Appender!string b, const ref 节点 n)
+    protected string 求短路(ref Appender!string b, ref 节点 n)
     {
         auto 左 = 求值(b, n.子[0]);
         auto t = 新临时();

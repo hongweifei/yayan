@@ -10,7 +10,7 @@ import 前端.语法.语法树;
 /// 把归一后的语法树生成为 C 语言源码。运行库源码由调用方提供并置于文件开头。
 class C生成器 : C语句生成器
 {
-    string 生成(const ref 节点 程序, string 运行库源)
+    string 生成(ref 节点 程序, string 运行库源)
     {
         登记程序(程序);
 
@@ -45,7 +45,7 @@ class C生成器 : C语句生成器
         return 结果.data;
     }
 
-    private string 生成函数(const ref 节点 f)
+    private string 生成函数(ref 节点 f)
     {
         重设函数状态();
         入域();
@@ -64,7 +64,7 @@ class C生成器 : C语句生成器
             发射(b, "yy_retain(" ~ p ~ ");");
             发射(b, "yy_scope_bind(&" ~ p ~ ");");
         }
-        foreach (s; f.子[0].子)
+        foreach (ref s; f.子[0].子)
             生成语句(b, s);
         关标记(b, 根标记);
         发射(b, "return yy_nil();");
@@ -75,7 +75,7 @@ class C生成器 : C语句生成器
         return b.data ~ "\n";
     }
 
-    private string 生成主程序(const ref 节点 程序)
+    private string 生成主程序(ref 节点 程序)
     {
         重设函数状态();
         入域();
@@ -86,12 +86,12 @@ class C生成器 : C语句生成器
         缩进层++;
         发射(b, "yy_init();");
         根标记 = 开标记(b);
-        foreach (n; 程序.子)
+        foreach (ref n; 程序.子)
         {
             if (n.类 == 节点类.声明)
                 发射(b, "yy_register_global(&" ~ 全局变量[n.名] ~ ");");
         }
-        foreach (n; 程序.子)
+        foreach (ref n; 程序.子)
         {
             if (n.类 == 节点类.函数定义)
                 continue;

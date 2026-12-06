@@ -2,21 +2,39 @@ module 前端.语言.配置;
 
 import std.algorithm.searching : canFind;
 
-/// 一门自然语言的词法配置。语法分析器只读取规范键和规范标点，
-/// 具体语言通过关键字、标点、名称字符和连接词描述。
+/// 源码语言的语法风格。词法配置负责词形，语法风格负责语序与句式。
+enum 语法风格
+{
+    中文,
+    英文,
+    日文,
+    伪中国语
+}
+
+/// 一门自然语言的词法配置与语法风格。语法分析器只读取规范键和规范标点，
+/// 具体语言通过关键字、标点、名称字符、连接词和语法风格描述。
 struct 语言配置
 {
     string 名;
+    语法风格 语法 = 语法风格.中文;
     string[string] 关键字;
     string[] 连接词;
     string[dchar] 标点;
     string[string] 符号关键字;
     string[string] 类型别名;
+    /// 标准库函数、内置函数与内置常量的本地写法到中文规范名的映射。
+    string[string] 标准名别名;
+    /// 模块名的本地写法到中文规范名的映射。
+    string[string] 模块别名;
     bool 汉字名称;
     bool 假名名称;
     bool 拉丁名称;
     bool 中文数字;
     bool 关键字开头检查 = true;
+    /// 为真时圆括号进入词法流，用于函数声明、参数表和调用。
+    bool 括号进入词法;
+    /// 为真时名称之后的圆括号按调用语法分析。
+    bool 括号调用;
     dchar 左双引号 = '“';
     dchar 右双引号 = '”';
     dchar 左单引号 = '‘';
@@ -40,6 +58,20 @@ struct 语言配置
     bool 是连接词(string 词)
     {
         return 连接词.canFind(词);
+    }
+
+    /// 把标准库函数、内置函数或内置常量的本地写法解析为中文规范名。
+    string 规范标准名(string 名)
+    {
+        auto p = 名 in 标准名别名;
+        return p is null ? 名 : *p;
+    }
+
+    /// 把模块路径段的本地写法解析为中文规范名。
+    string 规范模块名(string 名)
+    {
+        auto p = 名 in 模块别名;
+        return p is null ? 名 : *p;
     }
 }
 
