@@ -1,0 +1,145 @@
+module 驱动.项目命令;
+
+import std.file : exists, getcwd, isFile;
+import std.path : buildPath, setExtension;
+import std.process : Config, spawnProcess, wait;
+import std.stdio : stderr, stdin, stdout, writeln;
+
+import 驱动.平台 : 可执行后缀;
+import 驱动.流水线 : 编译到, 搜索路径;
+import 驱动.项目;
+
+struct 项目选项
+{
+    string 清单;
+    bool 强制;
+    bool 保留C;
+    string[] 程序参数;
+}
+
+private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数)
+{
+    项目选项 选项;
+    for (size_t i = 0; i < 参数.length; ++i)
+    {
+        auto 项 = 参数[i];
+        if (项 == "--清单")
+        {
+            if (i + 1 >= 参数.length)
+                throw new Exception("“--清单”之后应写项目清单路径。");
+            选项.清单 = 参数[++i];
+        }
+        else if (项 == "--强制")
+            选项.强制 = true;
+        else if (项 == "--保留C")
+            选项.保留C = true;
+        else if (允许程序参数 && 项 == "--")
+        {
+            选项.程序参数 = 参数[i + 1 .. $];
+            break;
+        }
+        else
+            throw new Exception("无法识别的项目参数“" ~ 项 ~ "”。");
+    }
+    return 选项;
+}
+
+private 项目配置 加载项目(string 清单)
+{
+    return 读项目(清单.length > 0 ? 清单 : 找项目清单());
+}
+
+private string 测试输出(项目配置 项目)
+{
+    return setExtension(buildPath(项目.构建目录, "测试", 项目.名称), 可执行后缀());
+}
+
+private int 执行构建(项目配置 项目, string 入口, string 输出, string 类别, bool 强制, bool 保留C)
+{
+    auto 摘要 = 项目摘要(项目, 入口, 输出);
+    if (!强制 && 缓存有效(项目, 输出, 类别, 摘要))
+    {
+        writeln("已是最新：" ~ 输出);
+        return 0;
+    }
+
+    auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(入口);
+    auto 状态 = 编译到(入口, 输出, 模块路径, 保留C);
+    if (状态 == 0)
+        写缓存(项目, 类别, 摘要);
+    return 状态;
+}
+
+private int 运行程序(项目配置 项目, string 输出, string[] 参数)
+{
+    if (!exists(输出) || !isFile(输出))
+    {
+        stderr.writeln("找不到可执行文件：" ~ 输出);
+        return 1;
+    }
+    try
+    {
+        stdout.flush();
+        stderr.flush();
+        auto 进程 = spawnProcess([输出] ~ 参数, stdin, stdout, stderr, null, Config.none, 项目.根目录);
+        return wait(进程);
+    }
+    catch (Exception e)
+    {
+        throw new Exception("无法运行“" ~ 输出 ~ "”：" ~ e.msg);
+    }
+}
+
+int 命令构建(string[] 参数)
+{
+    auto 选项 = 解析项目选项(参数, false);
+    auto 项目 = 加载项目(选项.清单);
+    return 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C);
+}
+
+int 命令运行(string[] 参数)
+{
+    auto 选项 = 解析项目选项(参数, true);
+    auto 项目 = 加载项目(选项.清单);
+    auto 状态 = 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C);
+    if (状态 != 0)
+        return 状态;
+    return 运行程序(项目, 项目.输出, 选项.程序参数);
+}
+
+int 命令测试(string[] 参数)
+{
+    auto 选项 = 解析项目选项(参数, false);
+    auto 项目 = 加载项目(选项.清单);
+    if (!exists(项目.测试入口) || !isFile(项目.测试入口))
+    {
+        stderr.writeln("找不到测试入口：" ~ 项目.测试入口);
+        return 1;
+    }
+    auto 输出 = 测试输出(项目);
+    auto 状态 = 执行构建(项目, 项目.测试入口, 输出, "测试", 选项.强制, 选项.保留C);
+    if (状态 != 0)
+        return 状态;
+    状态 = 运行程序(项目, 输出, []);
+    if (状态 == 0)
+        writeln("测试通过。");
+    return 状态;
+}
+
+int 命令清理(string[] 参数)
+{
+    auto 选项 = 解析项目选项(参数, false);
+    auto 项目 = 加载项目(选项.清单);
+    清理项目(项目);
+    writeln("已清理：" ~ 项目.构建目录);
+    return 0;
+}
+
+int 命令新建(string[] 参数)
+{
+    if (参数.length != 1)
+        throw new Exception("用法：雅言 新建 项目名称");
+    auto 根目录 = 新建项目(getcwd(), 参数[0]);
+    writeln("已创建项目：" ~ 根目录);
+    return 0;
+}

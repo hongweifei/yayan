@@ -341,6 +341,8 @@ class 类型检查器
                 return 文类型;
             case "随机数":
                 return 数类型;
+            case "断言":
+                return 空类型;
             default:
                 return 任意类型;
         }

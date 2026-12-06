@@ -4,6 +4,7 @@ import std.stdio;
 
 import 驱动.命令行;
 import 驱动.流水线;
+import 驱动.项目命令;
 
 int main(string[] 参数)
 {
@@ -20,8 +21,17 @@ int main(string[] 参数)
         switch (命令)
         {
             case "编译":
-            case "构建":
                 return 命令编译(参数[2 .. $]);
+            case "构建":
+                return 命令构建(参数[2 .. $]);
+            case "运行":
+                return 命令运行(参数[2 .. $]);
+            case "测试":
+                return 命令测试(参数[2 .. $]);
+            case "清理":
+                return 命令清理(参数[2 .. $]);
+            case "新建":
+                return 命令新建(参数[2 .. $]);
             case "转译":
                 return 命令转译(参数[2 .. $]);
             case "语法树":

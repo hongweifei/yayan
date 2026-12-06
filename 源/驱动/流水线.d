@@ -1,6 +1,6 @@
 module 驱动.流水线;
 
-import std.file : exists, getcwd, remove, tempDir, thisExePath, write;
+import std.file : exists, getcwd, mkdirRecurse, remove, tempDir, thisExePath, write;
 import std.format : format;
 import std.path : absolutePath, buildPath, dirName, setExtension;
 import std.process : environment, execute;
@@ -44,22 +44,24 @@ private void 清理临时C(bool 临时, string C文件)
     }
 }
 
-int 命令编译(string[] 参数)
+int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false)
 {
-    auto o = 解析选项(参数);
-    if (!exists(o.源文件))
+    if (!exists(源文件))
     {
-        stderr.writeln("找不到源文件：" ~ o.源文件);
+        stderr.writeln("找不到源文件：" ~ 源文件);
         return 1;
     }
 
-    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件));
+    auto 树 = 分析源文件(源文件, 模块路径);
     auto C源 = (new C生成器).生成(树, 运行库源);
 
-    auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
+    auto 输出目录 = dirName(输出);
+    if (输出目录.length > 0 && !exists(输出目录))
+        mkdirRecurse(输出目录);
+
     string C文件;
     bool 临时 = false;
-    if (o.保留C)
+    if (保留C)
     {
         C文件 = setExtension(输出, "c");
     }
@@ -106,6 +108,13 @@ int 命令编译(string[] 参数)
 
     writeln("已生成可执行文件：" ~ 输出);
     return 0;
+}
+
+int 命令编译(string[] 参数)
+{
+    auto o = 解析选项(参数);
+    auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
+    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C);
 }
 
 int 命令转译(string[] 参数)

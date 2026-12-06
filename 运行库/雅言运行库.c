@@ -924,6 +924,14 @@ static yy_value yy_b_random(yy_value *a, int n)
     return yy_num((double)rand() / ((double)RAND_MAX + 1.0));
 }
 
+static yy_value yy_b_assert(yy_value *a, int n)
+{
+    yy_check_arity("断言", n, 1, 1);
+    if (!yy_truth(a[0]))
+        yy_error("断言失败。");
+    return yy_nil();
+}
+
 static const yy_builtin yy_builtins[] = {
     {"长度", 1, 1, yy_b_len},
     {"文本", 1, 1, yy_b_text},
@@ -944,6 +952,7 @@ static const yy_builtin yy_builtins[] = {
     {"最小值", 2, 2, yy_b_min},
     {"输入", 0, 0, yy_b_input},
     {"随机数", 0, 0, yy_b_random},
+    {"断言", 1, 1, yy_b_assert},
 };
 
 yy_value yy_call(const char *name, yy_value *args, int argc)
