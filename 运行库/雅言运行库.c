@@ -104,7 +104,7 @@ static size_t yy_global_count = 0;
 static size_t yy_global_cap = 0;
 static int yy_collecting = 0;
 static int yy_gc_pause = 0;
-static int yy_cycle_hints = 0;
+static size_t yy_cycle_hints = 0;
 static int yy_inited = 0;
 static long yy_live_arrays = 0;
 static long yy_live_strings = 0;
@@ -424,6 +424,13 @@ static void yy_destroy(yy_obj *o)
     }
 }
 
+/* 收集成本随存活表数增长；提示阈值同步放大，保持均摊成本稳定。 */
+static size_t yy_gc_hint_limit(void)
+{
+    size_t limit = yy_live_arrays > 0 ? (size_t)yy_live_arrays / 8 : 0;
+    return limit > 8 ? limit : 8;
+}
+
 static void yy_release(yy_value v)
 {
     yy_obj *o = v.owner;
@@ -435,7 +442,7 @@ static void yy_release(yy_value v)
         if (o->kind == YY_BIAO && !yy_collecting && yy_gc_pause == 0)
         {
             yy_cycle_hints++;
-            if (yy_cycle_hints >= 8)
+            if (yy_cycle_hints >= yy_gc_hint_limit())
             {
                 yy_cycle_hints = 0;
                 yy_collect_cycles();
