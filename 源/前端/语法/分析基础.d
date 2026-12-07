@@ -6,7 +6,7 @@ import std.conv : to;
 import std.string : split;
 
 // 这些导入供词流、作用域与函数解析的 mixin 在本类作用域展开时解析符号。
-import 基础.诊断 : 语法错误;
+import 基础.诊断 : 编译错误, 语法错误;
 import 前端.词法.词法单元 : 词, 词类;
 import 前端.词法.扫描器 : 词法器;
 import 前端.语言.配置 : 语言配置;
@@ -68,4 +68,16 @@ class 分析基础
     mixin 词流状态!();
     mixin 函数引用解析!();
     mixin 作用域管理!();
+
+    /// 记录未定义名称并保留占位节点，让同一语句中的其他名称继续解析。
+    protected void 记录名称错误(int 行, int 列, string 名)
+    {
+        记录诊断(行, 列, "未定义的名称“" ~ 名 ~ "”。");
+    }
+
+    /// 记录名称与声明类诊断，不中断当前语句。
+    protected void 记录诊断(int 行, int 列, string 消息)
+    {
+        上下文.诊断 ~= new 编译错误(行, 列, 消息, "Y3002");
+    }
 }

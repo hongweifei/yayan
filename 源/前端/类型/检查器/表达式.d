@@ -103,6 +103,11 @@ mixin template 表达式检查()
 
     void 访问名称(ref 节点 n)
     {
+        if (n.名称已诊断)
+        {
+            推断结果 = 任意类型;
+            return;
+        }
         if (n.符号 > 0)
         {
             auto 类型 = 符号.取(n.符号).类型;

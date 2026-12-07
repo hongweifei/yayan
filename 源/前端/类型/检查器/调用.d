@@ -10,6 +10,12 @@ mixin template 调用检查()
 {
     private string 推断调用(ref 节点 n)
     {
+        if (n.名称已诊断)
+        {
+            foreach (i; 0 .. n.子.length)
+                尝试推断(n.子[i]);
+            return 任意类型;
+        }
         auto 编号 = 符号.函数(函数标识(n));
         if (编号 > 0)
         {
@@ -29,11 +35,11 @@ mixin template 调用检查()
                 return 数类型;
             case "文本":
                 if (n.子.length > 0)
-                    推断(n.子[0]);
+                    尝试推断(n.子[0]);
                 return 文类型;
             case "数值":
                 if (n.子.length > 0)
-                    推断(n.子[0]);
+                    尝试推断(n.子[0]);
                 return 数类型;
             case "整数":
                 检查内置参数(n, 0, 数类型);
@@ -43,7 +49,7 @@ mixin template 调用检查()
                 return 字节类型;
             case "类型":
                 if (n.子.length > 0)
-                    推断(n.子[0]);
+                    尝试推断(n.子[0]);
                 return 文类型;
             case "取字段":
                 return 推断取字段(n);
@@ -69,7 +75,7 @@ mixin template 调用检查()
             {
                 if (n.子.length == 0)
                     return 任意类型;
-                auto 表 = 推断(n.子[0]);
+                auto 表 = 尝试推断(n.子[0]);
                 要求表(n.子[0], 表, "“项”");
                 检查内置参数(n, 1, 数类型);
                 auto 元素 = 表元素类型(表);
@@ -79,7 +85,7 @@ mixin template 调用检查()
             {
                 if (n.子.length == 0)
                     return 空类型;
-                auto 表 = 推断(n.子[0]);
+                auto 表 = 尝试推断(n.子[0]);
                 要求表(n.子[0], 表, "“置项”");
                 检查内置参数(n, 1, 数类型);
                 if (n.子.length > 2)
@@ -87,7 +93,7 @@ mixin template 调用检查()
                     auto 元素 = 表元素类型(表);
                     if (元素.length > 0)
                         准备值(n.子[2], 元素);
-                    auto 实际 = 推断(n.子[2]);
+                    auto 实际 = 尝试推断(n.子[2]);
                     if (元素.length > 0 && !可赋值值(元素, 实际))
                     {
                         if (!放宽表符号(n.子[0].符号))
@@ -101,7 +107,7 @@ mixin template 调用检查()
             {
                 if (n.子.length == 0)
                     return 表类型;
-                auto 表 = 推断(n.子[0]);
+                auto 表 = 尝试推断(n.子[0]);
                 要求表(n.子[0], 表, "“追加”");
                 string 实际;
                 if (n.子.length > 1)
@@ -109,7 +115,7 @@ mixin template 调用检查()
                     auto 元素 = 表元素类型(表);
                     if (元素.length > 0)
                         准备值(n.子[1], 元素);
-                    实际 = 推断(n.子[1]);
+                    实际 = 尝试推断(n.子[1]);
                     if (元素.length > 0 && !可赋值值(元素, 实际))
                     {
                         if (!放宽表符号(n.子[0].符号))
@@ -143,9 +149,11 @@ mixin template 调用检查()
                 return 数类型;
             case "断言":
                 if (n.子.length > 0)
-                    推断(n.子[0]);
+                    尝试推断(n.子[0]);
                 return 空类型;
             default:
+                foreach (i; 0 .. n.子.length)
+                    尝试推断(n.子[i]);
                 return 任意类型;
         }
     }
@@ -157,7 +165,7 @@ mixin template 调用检查()
             类型错误(n, "“" ~ 调用 ~ "”需要一个枚举参数。");
             return 返回类型;
         }
-        auto 类型 = 推断(n.子[0]);
+        auto 类型 = 尝试推断(n.子[0]);
         if (类型 != 任意类型 && !是枚举类型名(类型))
             类型错误(n.子[0], "类型不匹配：“" ~ 调用 ~ "”需要枚举，却得到“" ~
                 类型 ~ "”。");

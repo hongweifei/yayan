@@ -179,7 +179,7 @@ void 测试命令行()
     }
 
     const 函数语法源 = 写源("函数多语法诊断", `设函数甲：
-    设。
+    设；
     设。
 `);
     const 函数语法JSON = 执行([雅言, "检查", 函数语法源, "--json"]);
@@ -212,6 +212,64 @@ void 测试命令行()
         断言(false, "命令行：函数体恢复后应继续分析顶层条目");
     }
 
+    const 函数类型源 = 写源("函数多类型诊断", `设函数甲：
+    输出一减“文”；
+    输出二减“文”。
+`);
+    const 函数类型JSON = 执行([雅言, "检查", 函数类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(函数类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(函数类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：函数体内应逐条收集类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：函数体内应逐条收集类型诊断");
+    }
+
+    const 重名类型源 = 写源("重名后类型诊断", `设函数甲：
+    返回一。
+设函数甲：
+    返回二。
+输出一减“文”。
+`);
+    const 重名类型JSON = 执行([雅言, "检查", 重名类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(重名类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(重名类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3002" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：重名诊断后应继续收集类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：重名诊断后应继续收集类型诊断");
+    }
+
+    const 参数类型源 = 写源("参数多类型诊断", `设函数甲，取参数甲（错），返回参数甲。
+设函数乙，取参数乙（错），返回参数乙。
+`);
+    const 参数类型JSON = 执行([雅言, "检查", 参数类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(参数类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(参数类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：多个函数的参数类型错误应逐项收集");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：多个函数的参数类型错误应逐项收集");
+    }
+
     const 语句类型源 = 写源("语句多类型诊断", `输出一减“文”、二减“文”。` ~ "\n");
     const 语句类型JSON = 执行([雅言, "检查", 语句类型源, "--json"]);
     try
@@ -226,6 +284,170 @@ void 测试命令行()
     catch (Exception)
     {
         断言(false, "命令行：同一语句应收集多个类型诊断");
+    }
+
+    const 内置类型源 = 写源("内置多类型诊断", `输出以一减“文”、二减“文”、三减“文”求置映射。` ~ "\n");
+    const 内置类型JSON = 执行([雅言, "检查", 内置类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(内置类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(内置类型JSON.码 != 0 && 诊断.length == 3 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001" &&
+             诊断[2]["code"].get!string == "Y3001",
+             "命令行：内置调用应逐项收集类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：内置调用应逐项收集类型诊断");
+    }
+
+    const 记录类型源 = 写源("记录字段多类型诊断", `记录 点：横（错）、纵（错）。` ~ "\n");
+    const 记录类型JSON = 执行([雅言, "检查", 记录类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(记录类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(记录类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：记录字段类型错误应逐项收集");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：记录字段类型错误应逐项收集");
+    }
+
+    const 映射类型源 = 写源("映射类型多诊断", `映射 甲：键（错）、值（错）。` ~ "\n");
+    const 映射类型JSON = 执行([雅言, "检查", 映射类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(映射类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(映射类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：映射键值类型错误应逐项收集");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：映射键值类型错误应逐项收集");
+    }
+
+    const 名称源 = 写源("名称多诊断", `输出乙、丙。
+输出一减“文”。
+`);
+    const 名称JSON = 执行([雅言, "检查", 名称源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(名称JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(名称JSON.码 != 0 && 诊断.length == 3 &&
+             诊断[0]["code"].get!string == "Y3002" &&
+             诊断[1]["code"].get!string == "Y3002" &&
+             诊断[2]["code"].get!string == "Y3001",
+             "命令行：名称诊断应继续收集后续类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：名称诊断应继续收集后续类型诊断");
+    }
+
+    const 函数名源 = 写源("函数名多诊断", `输出以零求未知一、以零求未知二。` ~ "\n");
+    const 函数名JSON = 执行([雅言, "检查", 函数名源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(函数名JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(函数名JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3002" &&
+             诊断[1]["code"].get!string == "Y3002",
+             "命令行：同一语句应收集多个函数名诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：同一语句应收集多个函数名诊断");
+    }
+
+    const 缩进语法源 = 写源("缩进顶层多语法", `    设。
+    设。
+`);
+    const 缩进语法JSON = 执行([雅言, "检查", 缩进语法源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(缩进语法JSON.输出);
+        断言(缩进语法JSON.码 != 0 && 对象["diagnostics"].array.length == 2,
+             "命令行：缩进顶层条目应逐条恢复");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：缩进顶层条目应逐条恢复");
+    }
+
+    const 同行语法源 = 写源("同行顶层多语法", `设。设。` ~ "\n");
+    const 同行语法JSON = 执行([雅言, "检查", 同行语法源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(同行语法JSON.输出);
+        断言(同行语法JSON.码 != 0 && 对象["diagnostics"].array.length == 2,
+             "命令行：同一行的顶层条目应逐条恢复");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：同一行的顶层条目应逐条恢复");
+    }
+
+    const 缩进定义源 = 写源("缩进顶层定义恢复", `    设。
+    设函数甲：
+        输出“甲”。
+    设。
+`);
+    const 缩进定义JSON = 执行([雅言, "检查", 缩进定义源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(缩进定义JSON.输出);
+        断言(缩进定义JSON.码 != 0 && 对象["diagnostics"].array.length == 2,
+             "命令行：顶层恢复应识别缩进的函数定义并继续");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：顶层恢复应识别缩进的函数定义并继续");
+    }
+
+    const 嵌套语法源 = 写源("嵌套多语法诊断", `如果真：
+    设；
+    设。
+`);
+    const 嵌套语法JSON = 执行([雅言, "检查", 嵌套语法源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(嵌套语法JSON.输出);
+        断言(嵌套语法JSON.码 != 0 && 对象["diagnostics"].array.length == 2,
+             "命令行：嵌套语句组应逐条恢复并收集语法诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：嵌套语句组应逐条恢复并收集语法诊断");
+    }
+
+    const 嵌套类型源 = 写源("嵌套多类型诊断", `如果真：
+    输出一减“文”；
+    输出二减“文”。
+`);
+    const 嵌套类型JSON = 执行([雅言, "检查", 嵌套类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(嵌套类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(嵌套类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：嵌套语句组应逐条收集类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：嵌套语句组应逐条收集类型诊断");
     }
 
     foreach (名; ["语法总览", "英文", "日文", "伪中国语"])

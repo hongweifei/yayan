@@ -118,6 +118,12 @@ void 语法错误(int 行, int 列, string 说明, string 代码 = "Y2001")
     throw new 编译错误(行, 列, 说明, 代码);
 }
 
+/// 名称与声明诊断可以保留占位节点，不阻止后续类型检查。
+bool 是名称诊断(string 代码)
+{
+    return 代码 == "Y3002";
+}
+
 private string 诊断条目JSON(string 文件, int 行, int 列, string 代码,
     诊断严重性 严重性, string 说明)
 {
