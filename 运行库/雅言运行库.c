@@ -96,6 +96,13 @@ static yy_call_frame yy_call_stack[YY_CALL_STACK_MAX];
 static int yy_call_depth = 0;
 static int yy_call_overflow = 0;
 static yy_obj *yy_gc_objects = NULL;
+static yy_obj **yy_mark_stack = NULL;
+static size_t yy_mark_len = 0;
+static size_t yy_mark_cap = 0;
+static yy_obj **yy_destroy_stack = NULL;
+static size_t yy_destroy_len = 0;
+static size_t yy_destroy_cap = 0;
+static int yy_destroying = 0;
 static yy_value **yy_scope_slots = NULL;
 static size_t yy_scope_count = 0;
 static size_t yy_scope_cap = 0;
@@ -113,7 +120,6 @@ static long yy_live_strings = 0;
 static yy_value yy_retain(yy_value v);
 static void yy_release(yy_value v);
 static void yy_destroy(yy_obj *o);
-static void yy_mark_object(yy_obj *o);
 static void yy_collect_cycles(void);
 yy_value yy_add(yy_value a, yy_value b);
 
@@ -483,6 +489,23 @@ static void yy_release_child(yy_value child, void *context)
     yy_slot_release(child);
 }
 
+/* 按需增长的对象栈，供标记与销毁使用，避免深链递归消耗调用栈。 */
+static void yy_obj_stack_push(yy_obj ***stack, size_t *len, size_t *cap, yy_obj *o)
+{
+    if (*len == *cap)
+    {
+        size_t next = *cap ? *cap * 2 : 64;
+        yy_obj **grown = realloc(*stack, sizeof(*grown) * next);
+        if (!grown)
+            yy_alloc_fail();
+        *stack = grown;
+        *cap = next;
+    }
+    (*stack)[(*len)++] = o;
+}
+
+/* 释放沿无环链递归下降时，调用栈深度随链长增长。待释放对象先进栈，
+ * 由最外层调用逐个出栈处理，链再深也只占常数调用栈。 */
 static void yy_destroy(yy_obj *o)
 {
     if (!o)
@@ -492,11 +515,20 @@ static void yy_destroy(yy_obj *o)
         yy_free_object(o);
         return;
     }
-    yy_gc_unregister(o);
+    yy_obj_stack_push(&yy_destroy_stack, &yy_destroy_len, &yy_destroy_cap, o);
+    if (yy_destroying)
+        return;
+    yy_destroying = 1;
     yy_gc_pause++;
-    yy_trace_children(o, yy_release_child, NULL);
+    while (yy_destroy_len > 0)
+    {
+        yy_obj *cur = yy_destroy_stack[--yy_destroy_len];
+        yy_gc_unregister(cur);
+        yy_trace_children(cur, yy_release_child, NULL);
+        yy_free_object(cur);
+    }
     yy_gc_pause--;
-    yy_free_object(o);
+    yy_destroying = 0;
 }
 
 /* 收集成本随存活对象数增长；提示阈值同步放大，保持均摊成本稳定。 */
@@ -595,19 +627,39 @@ void yy_register_global(yy_value *slot)
     yy_globals[yy_global_count++] = slot;
 }
 
-static void yy_mark_child(yy_value child, void *context)
+static void yy_mark_push(yy_obj *o)
 {
-    (void)context;
-    if (child.kind == YY_BIAO && child.owner)
-        yy_mark_object(child.owner);
+    o->gc_gen = yy_gc_generation;
+    yy_obj_stack_push(&yy_mark_stack, &yy_mark_len, &yy_mark_cap, o);
 }
 
-static void yy_mark_object(yy_obj *o)
+static void yy_mark_root(yy_obj *o)
 {
     if (!o || o->gc_gen == yy_gc_generation)
         return;
-    o->gc_gen = yy_gc_generation;
-    yy_trace_children(o, yy_mark_child, NULL);
+    yy_mark_push(o);
+}
+
+static void yy_mark_child(yy_value child, void *context)
+{
+    yy_obj *o;
+    (void)context;
+    if (child.kind != YY_BIAO || !child.owner)
+        return;
+    o = child.owner;
+    if (o->gc_gen == yy_gc_generation)
+        return;
+    yy_mark_push(o);
+}
+
+/* 标记把待访问对象压入对象栈按层展开，环再深也不消耗调用栈。 */
+static void yy_mark_drain(void)
+{
+    while (yy_mark_len > 0)
+    {
+        yy_obj *o = yy_mark_stack[--yy_mark_len];
+        yy_trace_children(o, yy_mark_child, NULL);
+    }
 }
 
 static void yy_sweep_child(yy_value child, void *context)
@@ -660,6 +712,7 @@ static void yy_collect_cycles(void)
 {
     yy_obj *o;
     yy_obj *next;
+    yy_obj *dead = NULL;
 
     if (yy_collecting || yy_gc_pause != 0 || !yy_gc_objects)
         return;
@@ -678,9 +731,13 @@ static void yy_collect_cycles(void)
     for (o = yy_gc_objects; o; o = o->next_all)
     {
         if (o->rc > o->gc_internal)
-            yy_mark_object(o);
+            yy_mark_root(o);
     }
+    yy_mark_drain();
 
+    /* 清扫分两步：先摘除全部不可达对象并处理指向可达对象的边，再统一释放。
+     * 不可达对象之间互相引用，边处理会查看目标对象的代数；
+     * 若边处理时顺手释放，后处理的对象就可能读到已经释放的邻居。 */
     o = yy_gc_objects;
     while (o)
     {
@@ -689,9 +746,16 @@ static void yy_collect_cycles(void)
         {
             yy_trace_children(o, yy_sweep_child, NULL);
             yy_gc_unregister(o);
-            yy_free_object(o);
+            o->next_all = dead;
+            dead = o;
         }
         o = next;
+    }
+    while (dead)
+    {
+        yy_obj *freed = dead;
+        dead = dead->next_all;
+        yy_free_object(freed);
     }
 
     yy_collecting = 0;
@@ -1935,4 +1999,12 @@ void yy_shutdown(void)
     yy_globals = NULL;
     yy_global_count = 0;
     yy_global_cap = 0;
+    free(yy_mark_stack);
+    yy_mark_stack = NULL;
+    yy_mark_len = 0;
+    yy_mark_cap = 0;
+    free(yy_destroy_stack);
+    yy_destroy_stack = NULL;
+    yy_destroy_len = 0;
+    yy_destroy_cap = 0;
 }
