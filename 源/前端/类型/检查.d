@@ -7,8 +7,9 @@ import std.format : format;
 import std.math : floor, isFinite;
 import std.string : indexOf, startsWith, endsWith;
 
-import 基础.诊断 : 抛错;
+import 基础.诊断 : 诊断错误, 编译错误, 抛错;
 
+import 前端.编译状态 : 编译上下文;
 import 前端.语法.语法树;
 import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语义.符号表 : 符号表, 记录定义, 映射定义, 枚举定义;
@@ -28,37 +29,72 @@ import 前端.类型.检查器.字段与映射 : 字段与映射检查;
 class 类型检查器 : 节点访问者
 {
     private 符号表 符号;
+    private 编译上下文 上下文;
     private string[] 当前返回类型;
     private string 推断结果;
 
-    this(符号表 符号)
+    this(符号表 符号, 编译上下文 上下文 = null)
     {
         this.符号 = 符号;
+        this.上下文 = 上下文;
+    }
+
+    private void 记录错误(编译错误 e)
+    {
+        if (上下文 is null)
+            throw e;
+        上下文.诊断 ~= e;
     }
 
     void 检查(ref 节点 程序)
     {
-        收集函数签名(程序);
+        try
+            收集函数签名(程序);
+        catch (编译错误 e)
+            记录错误(e);
 
         foreach (定义; 符号.全部记录())
-            检查记录定义(定义);
+        {
+            try
+                检查记录定义(定义);
+            catch (编译错误 e)
+                记录错误(e);
+        }
         foreach (定义; 符号.全部映射())
-            检查映射定义(定义);
+        {
+            try
+                检查映射定义(定义);
+            catch (编译错误 e)
+                记录错误(e);
+        }
         foreach (定义; 符号.全部枚举())
-            检查枚举定义(定义);
+        {
+            try
+                检查枚举定义(定义);
+            catch (编译错误 e)
+                记录错误(e);
+        }
 
         // 函数体可以读取全局变量的类型，因此先检查函数。
         foreach (n; 程序.子)
         {
-            if (n.类 == 节点类.函数定义)
+            if (n.类 != 节点类.函数定义)
+                continue;
+            try
                 检查函数(n);
+            catch (编译错误 e)
+                记录错误(e);
         }
 
         // 全局声明与顶层语句在函数返回类型确定之后检查。
         foreach (n; 程序.子)
         {
-            if (n.类 == 节点类.声明)
+            if (n.类 != 节点类.声明)
+                continue;
+            try
                 检查声明(n);
+            catch (编译错误 e)
+                记录错误(e);
         }
         foreach (n; 程序.子)
         {
@@ -66,7 +102,10 @@ class 类型检查器 : 节点访问者
                 n.类 == 节点类.记录定义 || n.类 == 节点类.映射定义 ||
                 n.类 == 节点类.枚举定义)
                 continue;
-            检查语句(n);
+            try
+                检查语句(n);
+            catch (编译错误 e)
+                记录错误(e);
         }
     }
 
@@ -147,7 +186,12 @@ class 类型检查器 : 节点访问者
     private void 检查块(ref 节点 n)
     {
         foreach (i; 0 .. n.子.length)
-            检查语句(n.子[i]);
+        {
+            try
+                检查语句(n.子[i]);
+            catch (编译错误 e)
+                记录错误(e);
+        }
     }
 
     private string 推断(ref 节点 n)
@@ -172,9 +216,9 @@ class 类型检查器 : 节点访问者
     mixin 字段与映射检查!();
 }
 
-/// 对完整语法树执行渐进类型检查。
-void 检查类型(ref 节点 程序, 符号表 符号)
+/// 对完整语法树执行渐进类型检查。提供上下文时，可恢复的错误会写入上下文。
+void 检查类型(ref 节点 程序, 符号表 符号, 编译上下文 上下文 = null)
 {
-    auto 检查器 = new 类型检查器(符号);
+    auto 检查器 = new 类型检查器(符号, 上下文);
     检查器.检查(程序);
 }

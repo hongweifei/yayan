@@ -11,6 +11,11 @@ import 前端.语法.语法树;
 /// 把归一后的语法树生成为 C 语言源码。运行库源码由调用方提供并置于文件开头。
 class C生成器 : C语句生成器
 {
+    this(bool 行映射 = false)
+    {
+        this.行映射 = 行映射;
+    }
+
     string 生成(ref 节点 程序, string 运行库源)
     {
         登记程序(程序);
@@ -106,6 +111,7 @@ class C生成器 : C语句生成器
                 continue;
             if (n.类 == 节点类.声明)
             {
+                发射行映射(b, n);
                 if (n.行 > 0)
                     发射(b, "yy_set_location(" ~ C字符串(n.文件) ~ ", " ~
                         to!string(n.行) ~ ", " ~ to!string(n.列) ~ ");");

@@ -8,9 +8,10 @@ import std.random : uniform;
 import std.stdio;
 
 import 后端.C.后端 : C后端;
-import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
+import 基础.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
 import 前端.分析;
 import 前端.语法.语法树JSON : 转JSON;
+import 驱动.构建模式 : 构建模式;
 import 驱动.命令行;
 import 驱动.平台 : 默认可执行文件;
 import 驱动.工具链;
@@ -45,7 +46,8 @@ private void 清理临时C(bool 临时, string C文件)
 }
 
 int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false,
-    string[][string] 包搜索路径 = null, string 语言 = "中文")
+    string[][string] 包搜索路径 = null, string 语言 = "中文",
+    构建模式 模式 = 构建模式.标准)
 {
     if (!exists(源文件))
     {
@@ -54,7 +56,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
     }
 
     auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言);
-    auto C源 = (new C后端).生成(树);
+    auto C源 = (new C后端(模式 == 构建模式.调试)).生成(树);
 
     auto 输出目录 = dirName(输出);
     if (输出目录.length > 0 && !exists(输出目录))
@@ -86,7 +88,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
         return 1;
     }
 
-    auto 命令 = 编译命令(编, C文件, 输出);
+    auto 命令 = 编译命令(编, C文件, 输出, 模式);
     int 状态;
     string 编译器输出;
     try
@@ -115,7 +117,7 @@ int 命令编译(string[] 参数)
 {
     auto o = 解析选项(参数);
     auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
-    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言);
+    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言, o.模式);
 }
 
 int 命令转译(string[] 参数)
@@ -127,7 +129,7 @@ int 命令转译(string[] 参数)
         return 1;
     }
     auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
-    auto C源 = (new C后端).生成(树);
+    auto C源 = (new C后端(o.模式 == 构建模式.调试)).生成(树);
     auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "c");
     try
         write(输出, C源);
@@ -157,6 +159,15 @@ int 命令检查(string[] 参数)
         else
             writeln("检查通过：" ~ o.源文件);
         return 0;
+    }
+    catch (诊断集合 e)
+    {
+        if (o.JSON)
+        {
+            writeln(诊断列表JSON(e.错误, o.源文件));
+            return 1;
+        }
+        throw e;
     }
     catch (诊断错误 e)
     {

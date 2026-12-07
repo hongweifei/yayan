@@ -1,5 +1,6 @@
 module 基础.诊断;
 
+import std.algorithm : map;
 import std.array : join;
 import std.conv : to;
 
@@ -97,6 +98,18 @@ void 抛错(int 行, int 列, string 说明, string 代码, string 文件 = "")
 void 词法错误(int 行, int 列, string 说明)
 {
     throw new 编译错误(行, 列, 说明, "Y1001");
+}
+
+/// 一次分析中可以恢复的多个诊断。
+class 诊断集合 : Exception
+{
+    诊断错误[] 错误;
+
+    this(诊断错误[] 错误)
+    {
+        super(错误.length > 0 ? 错误.map!(e => e.msg).join("\n") : "编译失败。");
+        this.错误 = 错误;
+    }
 }
 
 /// 语法错误使用独立代码；名称与模块错误可传入更精确的代码。

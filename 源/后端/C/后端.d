@@ -10,9 +10,9 @@ class C后端 : 代码后端
 {
     private C生成器 生成器;
 
-    this()
+    this(bool 生成行映射 = false)
     {
-        生成器 = new C生成器;
+        生成器 = new C生成器(生成行映射);
     }
 
     string 生成(ref 节点 程序)

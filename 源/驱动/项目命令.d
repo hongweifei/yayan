@@ -6,7 +6,8 @@ import std.path : buildPath, extension, setExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
-import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
+import 基础.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
+import 驱动.构建模式 : 构建模式;
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
 import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
@@ -21,6 +22,7 @@ struct 项目选项
     bool 保留C;
     bool JSON;
     string[] 程序参数;
+    构建模式 模式;
 }
 
 private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数, bool 允许JSON = false)
@@ -39,6 +41,12 @@ private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数
             选项.强制 = true;
         else if (项 == "--保留C")
             选项.保留C = true;
+        else if (项 == "--调试" || 项 == "--发布")
+        {
+            if (选项.模式 != 构建模式.标准)
+                throw new Exception("“--调试”与“--发布”不能同时使用。");
+            选项.模式 = 项 == "--调试" ? 构建模式.调试 : 构建模式.发布;
+        }
         else if (项 == "--json")
         {
             if (!允许JSON)
@@ -66,9 +74,12 @@ private string 测试输出(项目配置 项目)
     return setExtension(buildPath(项目.构建目录, "测试", 项目.名称), 可执行后缀());
 }
 
-private int 执行构建(项目配置 项目, string 入口, string 输出, string 类别, bool 强制, bool 保留C)
+private int 执行构建(项目配置 项目, string 入口, string 输出, string 类别,
+    bool 强制, bool 保留C, 构建模式 模式)
 {
-    auto 摘要 = 项目摘要(项目, 入口, 输出);
+    auto 模式名 = 模式 == 构建模式.调试 ? "调试" :
+        模式 == 构建模式.发布 ? "发布" : "标准";
+    auto 摘要 = 项目摘要(项目, 入口, 输出, 模式名);
     if (!强制 && 缓存有效(项目, 输出, 类别, 摘要))
     {
         writeln("已是最新：" ~ 输出);
@@ -76,7 +87,7 @@ private int 执行构建(项目配置 项目, string 入口, string 输出, stri
     }
 
     auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(入口);
-    auto 状态 = 编译到(入口, 输出, 模块路径, 保留C, 项目包搜索路径(项目), 项目.语言);
+    auto 状态 = 编译到(入口, 输出, 模块路径, 保留C, 项目包搜索路径(项目), 项目.语言, 模式);
     if (状态 == 0)
         写缓存(项目, 类别, 摘要);
     return 状态;
@@ -106,14 +117,14 @@ int 命令构建(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, false);
     auto 项目 = 加载项目(选项.清单);
-    return 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C);
+    return 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C, 选项.模式);
 }
 
 int 命令运行(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, true);
     auto 项目 = 加载项目(选项.清单);
-    auto 状态 = 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C);
+    auto 状态 = 执行构建(项目, 项目.入口, 项目.输出, "构建", 选项.强制, 选项.保留C, 选项.模式);
     if (状态 != 0)
         return 状态;
     return 运行程序(项目, 项目.输出, 选项.程序参数);
@@ -129,7 +140,7 @@ int 命令测试(string[] 参数)
         return 1;
     }
     auto 输出 = 测试输出(项目);
-    auto 状态 = 执行构建(项目, 项目.测试入口, 输出, "测试", 选项.强制, 选项.保留C);
+    auto 状态 = 执行构建(项目, 项目.测试入口, 输出, "测试", 选项.强制, 选项.保留C, 选项.模式);
     if (状态 != 0)
         return 状态;
     状态 = 运行程序(项目, 输出, []);
@@ -189,22 +200,31 @@ int 命令检查项目(string[] 参数)
         auto 文件列表 = 项目源文件(项目);
         诊断错误[] 诊断集;
         bool[string] 已见诊断;
+        void 加入诊断(诊断错误 e)
+        {
+            if (e.文件.length == 0)
+                e.文件 = 当前文件;
+            auto 键 = e.文件 ~ "\n" ~ e.代码 ~ "\n" ~ e.msg;
+            if (键 !in 已见诊断)
+            {
+                已见诊断[键] = true;
+                诊断集 ~= e;
+            }
+        }
         foreach (文件; 文件列表)
         {
             当前文件 = 文件;
             auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(文件);
             try
                 分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+            catch (诊断集合 e)
+            {
+                foreach (子; e.错误)
+                    加入诊断(子);
+            }
             catch (诊断错误 e)
             {
-                if (e.文件.length == 0)
-                    e.文件 = 文件;
-                auto 键 = e.文件 ~ "\n" ~ e.代码 ~ "\n" ~ e.msg;
-                if (键 !in 已见诊断)
-                {
-                    已见诊断[键] = true;
-                    诊断集 ~= e;
-                }
+                加入诊断(e);
             }
         }
         if (诊断集.length > 0)

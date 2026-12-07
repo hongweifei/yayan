@@ -1458,8 +1458,10 @@ static yy_value yy_b_random(yy_value *a, int n)
 static yy_value yy_b_assert(yy_value *a, int n)
 {
     yy_check_arity("断言", n, 1, 1);
+#ifndef YY_NDEBUG
     if (!yy_truth(a[0]))
         yy_error_assert("断言失败。");
+#endif
     return yy_nil();
 }
 

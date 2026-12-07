@@ -3,6 +3,7 @@ module 后端.C.生成基础;
 import std.array : appender, Appender;
 import std.conv : to;
 
+import 后端.C.字面量 : C行文件名;
 import 前端.语法.语法树;
 
 /// 一层循环的清理边界：体标记在每轮循环入口建立，循环标记只在计数循环和遍历循环中存在。
@@ -28,6 +29,8 @@ class C生成基础
     protected 循环上下文[] 循环栈;
     protected string 根标记;
     protected int 缩进层;
+    /// 调试构建时在语句前写入 #line，让 C 工具链与调试器回到雅言源位置。
+    protected bool 行映射;
 
     /// 函数在编译器内部的完整标识。内置函数没有函数键，沿用裸名。
     protected string 函数标识(const ref 节点 n)
@@ -142,5 +145,13 @@ class C生成基础
             b.put("    ");
         b.put(行);
         b.put("\n");
+    }
+
+    /// 调试构建才写行映射；普通构建保持生成的 C 代码简洁。
+    protected void 发射行映射(ref Appender!string b, ref 节点 n)
+    {
+        if (!行映射 || n.行 <= 0 || n.文件.length == 0)
+            return;
+        发射(b, "#line " ~ to!string(n.行) ~ " " ~ C行文件名(n.文件));
     }
 }

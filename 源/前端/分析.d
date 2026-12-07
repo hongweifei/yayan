@@ -3,7 +3,7 @@ module 前端.分析;
 import std.file : readText;
 import std.path : absolutePath, buildNormalizedPath;
 
-import 基础.诊断 : 编译错误, 设诊断语言, 设诊断文件;
+import 基础.诊断 : 编译错误, 诊断集合, 设诊断语言, 设诊断文件;
 import 前端.编译状态;
 import 前端.类型.检查;
 import 前端.语法.顶层;
@@ -43,7 +43,9 @@ import 前端.语言.目录 : 取语言配置;
 
     auto 程序 = 节点.造(节点类.程序);
     程序.子 = 分析器.记录集 ~ 分析器.映射集 ~ 分析器.枚举集 ~ 分析器.函数集 ~ 分析器.语句集;
-    if (执行类型检查)
-        检查类型(程序, 上下文.符号);
+    if (执行类型检查 && 上下文.诊断.length == 0)
+        检查类型(程序, 上下文.符号, 上下文);
+    if (上下文.诊断.length > 0)
+        throw new 诊断集合(上下文.诊断);
     return 程序;
 }

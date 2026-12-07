@@ -45,3 +45,18 @@ string C字符串(string s)
     b.put("\"");
     return b.data;
 }
+
+/// #line 的文件名只接受普通字符，非 ASCII 路径保留 UTF-8 字节，仅转义引号与反斜杠。
+string C行文件名(string s)
+{
+    auto b = appender!string;
+    b.put("\"");
+    foreach (ubyte c; cast(const(ubyte)[]) s)
+    {
+        if (c == '"' || c == '\\')
+            b.put("\\");
+        b.put(cast(char) c);
+    }
+    b.put("\"");
+    return b.data;
+}

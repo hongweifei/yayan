@@ -129,8 +129,11 @@ class C语句生成器 : C表达式生成器
     protected void 生成语句(ref Appender!string b, ref 节点 n)
     {
         if (n.行 > 0 && n.类 != 节点类.语句组 && n.类 != 节点类.函数定义 && n.类 != 节点类.注释)
+        {
+            发射行映射(b, n);
             发射(b, "yy_set_location(" ~ C字符串(n.文件) ~ ", " ~
                 to!string(n.行) ~ ", " ~ to!string(n.列) ~ ");");
+        }
         当前缓冲 = &b;
         接受(n, this);
     }
