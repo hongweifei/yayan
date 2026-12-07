@@ -30,6 +30,8 @@ int main(string[] 参数)
                 return 命令测试(参数[2 .. $]);
             case "清理":
                 return 命令清理(参数[2 .. $]);
+            case "锁定":
+                return 命令锁定(参数[2 .. $]);
             case "新建":
                 return 命令新建(参数[2 .. $]);
             case "检查":

@@ -1,0 +1,39 @@
+module 驱动.项目模型;
+
+/// 项目清单中的一条依赖声明。路径为相对声明方根目录解析后的绝对路径。
+struct 依赖声明
+{
+    string 名称;
+    string 路径;
+    string 版本约束;
+}
+
+/// 已解析的依赖包。根目录、清单与模块路径均为绝对路径。
+struct 依赖包
+{
+    string 名称;
+    string 版本;
+    string 根目录;
+    string 清单;
+    string 清单摘要;
+    string[] 模块路径;
+    string[] 依赖名;
+}
+
+/// 项目清单解析后的路径、配置与完整依赖图。所有路径均为绝对路径。
+struct 项目配置
+{
+    string 根目录;
+    string 清单;
+    string 锁文件;
+    string 名称;
+    string 版本;
+    string 入口;
+    string 输出;
+    string 测试入口;
+    string 构建目录;
+    string 语言 = "中文";
+    string[] 模块路径;
+    依赖声明[] 直接依赖;
+    依赖包[string] 依赖表;
+}

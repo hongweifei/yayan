@@ -10,7 +10,9 @@ import 基础.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失�
 import 驱动.构建模式 : 构建模式;
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
-import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
+import 驱动.项目清单 : 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
+import 驱动.项目模型 : 项目配置;
+import 驱动.项目锁 : 写入锁文件;
 import 驱动.项目缓存 : 项目摘要, 缓存有效, 写缓存, 清理项目;
 import 驱动.项目模板 : 新建项目;
 import 前端.分析 : 分析源文件;
@@ -64,9 +66,9 @@ private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数
     return 选项;
 }
 
-private 项目配置 加载项目(string 清单)
+private 项目配置 加载项目(string 清单, bool 校验锁 = true, bool 解析依赖 = true)
 {
-    return 读项目(清单.length > 0 ? 清单 : 找项目清单());
+    return 读项目(清单.length > 0 ? 清单 : 找项目清单(), 校验锁, 解析依赖);
 }
 
 private string 测试输出(项目配置 项目)
@@ -152,9 +154,18 @@ int 命令测试(string[] 参数)
 int 命令清理(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, false);
-    auto 项目 = 加载项目(选项.清单);
+    auto 项目 = 加载项目(选项.清单, false, false);
     清理项目(项目);
     writeln("已清理：" ~ 项目.构建目录);
+    return 0;
+}
+
+int 命令锁定(string[] 参数)
+{
+    auto 选项 = 解析项目选项(参数, false);
+    auto 项目 = 加载项目(选项.清单, false);
+    写入锁文件(项目);
+    writeln("已写入锁文件：" ~ 项目.锁文件);
     return 0;
 }
 
@@ -179,8 +190,14 @@ private string[] 项目源文件(项目配置 项目)
     收集(项目.根目录);
     foreach (路径; 项目.模块路径)
         收集(路径);
-    foreach (名, 路径; 项目.依赖)
-        收集(路径);
+    auto 依赖名 = 项目.依赖表.keys;
+    依赖名.sort;
+    foreach (名; 依赖名)
+    {
+        收集(项目.依赖表[名].根目录);
+        foreach (路径; 项目.依赖表[名].模块路径)
+            收集(路径);
+    }
     if (!(项目.入口 in 已见))
         结果 ~= 项目.入口;
     sort(结果);

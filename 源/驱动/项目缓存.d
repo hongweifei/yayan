@@ -4,7 +4,7 @@ import std.algorithm.searching : startsWith;
 import std.algorithm.sorting : sort;
 import std.digest : toHexString;
 import std.digest.sha : SHA256;
-import std.file : SpanMode, dirEntries, exists, isDir, mkdirRecurse, read, readText,
+import std.file : SpanMode, dirEntries, exists, isDir, isFile, mkdirRecurse, read, readText,
     rmdirRecurse, write;
 import std.path : absolutePath, buildNormalizedPath, buildPath, extension;
 import std.string : strip;
@@ -12,7 +12,7 @@ import std.string : strip;
 import 驱动.平台 : 路径分隔符;
 import 驱动.命令行 : 版本号;
 import 驱动.工具链 : 找C编译器;
-import 驱动.项目清单 : 项目配置;
+import 驱动.项目模型 : 项目配置;
 
 private void 加入文本(ref SHA256 哈希, string 文本)
 {
@@ -58,13 +58,24 @@ string 项目摘要(项目配置 项目, string 入口, string 输出, string �
     加入文本(哈希, 找C编译器().路径);
     foreach (路径; 项目.模块路径)
         加入文本(哈希, 路径);
-    auto 依赖名 = 项目.依赖.keys;
+    auto 依赖名 = 项目.依赖表.keys;
     依赖名.sort;
     foreach (名; 依赖名)
     {
-        auto 路径 = 项目.依赖[名];
+        auto 包 = 项目.依赖表[名];
         加入文本(哈希, 名);
-        加入文本(哈希, 路径);
+        加入文本(哈希, 包.版本);
+        加入文本(哈希, 包.根目录);
+        加入文本(哈希, 包.清单);
+        foreach (路径; 包.模块路径)
+            加入文本(哈希, 路径);
+        if (包.清单.length > 0 && exists(包.清单) && isFile(包.清单))
+        {
+            try
+                加入文本(哈希, readText(包.清单));
+            catch (Exception e)
+                throw new Exception("无法读取依赖清单“" ~ 包.清单 ~ "”：" ~ e.msg);
+        }
     }
 
     string[] 文件;
@@ -72,7 +83,11 @@ string 项目摘要(项目配置 项目, string 入口, string 输出, string �
     foreach (路径; 搜索目录)
         收集雅言文件(路径, 项目.构建目录, 文件);
     foreach (名; 依赖名)
-        收集雅言文件(项目.依赖[名], 项目.构建目录, 文件);
+    {
+        收集雅言文件(项目.依赖表[名].根目录, 项目.构建目录, 文件);
+        foreach (路径; 项目.依赖表[名].模块路径)
+            收集雅言文件(路径, 项目.构建目录, 文件);
+    }
     文件.sort;
     string 上一项;
     foreach (文件路径; 文件)
