@@ -3,7 +3,7 @@
  * 由雅言编译器内嵌到生成的 C 源码开头，随程序一同编译。
  * 值模型：空、数（双精度）、整数（三十二位有符号）、字节（八位无符号）、
  * 文（UTF-8 字符串）、真伪、表、枚举。
- * 内存管理：引用计数负责常规回收，表循环收集器负责回收循环引用。
+ * 内存管理：引用计数负责常规回收，循环收集器负责回收循环引用。
  */
 
 #include <stdio.h>
@@ -95,7 +95,7 @@ typedef struct
 static yy_call_frame yy_call_stack[YY_CALL_STACK_MAX];
 static int yy_call_depth = 0;
 static int yy_call_overflow = 0;
-static yy_array *yy_arrays = NULL;
+static yy_obj *yy_gc_objects = NULL;
 static yy_value **yy_scope_slots = NULL;
 static size_t yy_scope_count = 0;
 static size_t yy_scope_cap = 0;
@@ -107,12 +107,13 @@ static int yy_gc_pause = 0;
 static size_t yy_cycle_hints = 0;
 static unsigned yy_gc_generation = 0;
 static int yy_inited = 0;
-static long yy_live_arrays = 0;
+static long yy_gc_object_count = 0;
 static long yy_live_strings = 0;
 
 static yy_value yy_retain(yy_value v);
 static void yy_release(yy_value v);
 static void yy_destroy(yy_obj *o);
+static void yy_mark_object(yy_obj *o);
 static void yy_collect_cycles(void);
 yy_value yy_add(yy_value a, yy_value b);
 
@@ -398,21 +399,66 @@ static yy_value yy_retain(yy_value v)
 static void yy_slot_retain(yy_value v)
 {
     yy_retain(v);
-    if (v.kind == YY_BIAO && v.array)
-        v.array->h.gc_internal++;
+    if (v.kind == YY_BIAO && v.owner)
+        v.owner->gc_internal++;
 }
 
 static void yy_slot_release(yy_value v)
 {
-    if (v.kind == YY_BIAO && v.array && v.array->h.gc_internal > 0)
-        v.array->h.gc_internal--;
+    if (v.kind == YY_BIAO && v.owner && v.owner->gc_internal > 0)
+        v.owner->gc_internal--;
     yy_release(v);
 }
 
-static void yy_destroy(yy_obj *o)
+/* 持有子值、登记在收集链上的堆类型。新增容器类型时在这里登记，并在遍历中给出子值。 */
+static int yy_traceable(int kind)
 {
+    return kind == YY_BIAO;
+}
+
+static void yy_gc_register(yy_obj *o)
+{
+    o->prev_all = NULL;
+    o->next_all = yy_gc_objects;
+    if (yy_gc_objects)
+        yy_gc_objects->prev_all = o;
+    yy_gc_objects = o;
+    yy_gc_object_count++;
+}
+
+static void yy_gc_unregister(yy_obj *o)
+{
+    if (o->prev_all)
+        o->prev_all->next_all = o->next_all;
+    else
+        yy_gc_objects = o->next_all;
+    if (o->next_all)
+        o->next_all->prev_all = o->prev_all;
+    o->prev_all = NULL;
+    o->next_all = NULL;
+    yy_gc_object_count--;
+}
+
+typedef void (*yy_child_fn)(yy_value child, void *context);
+
+/* 子值遍历：标记与清扫都从这里取得对象的子值，新增堆类型只需扩展这一处。 */
+static void yy_trace_children(yy_obj *o, yy_child_fn visit, void *context)
+{
+    yy_array *a;
+    int i;
     if (!o)
         return;
+    if (o->kind == YY_BIAO)
+    {
+        a = (yy_array *)o;
+        for (i = 0; i < a->len; i++)
+            visit(a->items[i], context);
+    }
+}
+
+/* 释放对象本体，子值由调用方按各自语义处理。 */
+static void yy_free_object(yy_obj *o)
+{
     if (o->kind == YY_WEN)
     {
         yy_live_strings--;
@@ -422,28 +468,41 @@ static void yy_destroy(yy_obj *o)
     if (o->kind == YY_BIAO)
     {
         yy_array *a = (yy_array *)o;
-        int i;
-        if (a->h.prev_all)
-            a->h.prev_all->next_all = a->h.next_all;
-        else
-            yy_arrays = (yy_array *)a->h.next_all;
-        if (a->h.next_all)
-            a->h.next_all->prev_all = a->h.prev_all;
-        yy_gc_pause++;
-        for (i = 0; i < a->len; i++)
-            yy_slot_release(a->items[i]);
-        yy_gc_pause--;
         free(a->map_slots);
         free(a->items);
         free(a);
-        yy_live_arrays--;
+        return;
     }
+    fprintf(stderr, "内部错误：未知的堆对象种类 %d。\n", o->kind);
+    abort();
 }
 
-/* 收集成本随存活表数增长；提示阈值同步放大，保持均摊成本稳定。 */
+static void yy_release_child(yy_value child, void *context)
+{
+    (void)context;
+    yy_slot_release(child);
+}
+
+static void yy_destroy(yy_obj *o)
+{
+    if (!o)
+        return;
+    if (!yy_traceable(o->kind))
+    {
+        yy_free_object(o);
+        return;
+    }
+    yy_gc_unregister(o);
+    yy_gc_pause++;
+    yy_trace_children(o, yy_release_child, NULL);
+    yy_gc_pause--;
+    yy_free_object(o);
+}
+
+/* 收集成本随存活对象数增长；提示阈值同步放大，保持均摊成本稳定。 */
 static size_t yy_gc_hint_limit(void)
 {
-    size_t limit = yy_live_arrays > 0 ? (size_t)yy_live_arrays / 8 : 0;
+    size_t limit = yy_gc_object_count > 0 ? (size_t)yy_gc_object_count / 8 : 0;
     return limit > 8 ? limit : 8;
 }
 
@@ -455,7 +514,7 @@ static void yy_release(yy_value v)
     if (o->rc > 1)
     {
         o->rc--;
-        if (o->kind == YY_BIAO && !yy_collecting && yy_gc_pause == 0)
+        if (yy_traceable(o->kind) && !yy_collecting && yy_gc_pause == 0)
         {
             yy_cycle_hints++;
             if (yy_cycle_hints >= yy_gc_hint_limit())
@@ -536,81 +595,103 @@ void yy_register_global(yy_value *slot)
     yy_globals[yy_global_count++] = slot;
 }
 
-static void yy_mark_array(yy_array *a)
+static void yy_mark_child(yy_value child, void *context)
 {
-    int i;
-    if (!a || a->h.gc_gen == yy_gc_generation)
-        return;
-    a->h.gc_gen = yy_gc_generation;
-    for (i = 0; i < a->len; i++)
-    {
-        yy_value item = a->items[i];
-        if (item.kind == YY_BIAO && item.array)
-            yy_mark_array(item.array);
-    }
+    (void)context;
+    if (child.kind == YY_BIAO && child.owner)
+        yy_mark_object(child.owner);
 }
 
-/* 收集器用代数标记代替清零：每轮换一个新的标记值，
- * 内部边计数在表项写入时增量维护，收集只做根标记与清扫。 */
+static void yy_mark_object(yy_obj *o)
+{
+    if (!o || o->gc_gen == yy_gc_generation)
+        return;
+    o->gc_gen = yy_gc_generation;
+    yy_trace_children(o, yy_mark_child, NULL);
+}
+
+static void yy_sweep_child(yy_value child, void *context)
+{
+    yy_obj *target;
+    (void)context;
+    if (child.kind != YY_BIAO || !child.owner)
+    {
+        yy_release(child);
+        return;
+    }
+    target = child.owner;
+    if (target->gc_gen != yy_gc_generation)
+        return; /* 目标同样不可达，随自身清扫释放。 */
+    if (target->gc_internal > 0)
+        target->gc_internal--;
+    if (target->rc > 0)
+        target->rc--;
+}
+
+#ifndef YY_NDEBUG
+static void yy_count_edge(yy_value child, void *context)
+{
+    if (child.kind == YY_BIAO && child.owner)
+        (*(long *)context)++;
+}
+
+/* 内部引用总数必须等于实际的表项内部边数。登记遗漏会让收集误判根，
+ * 标准与调试构建在每次收集前校验并就地终止，发布构建省略这段扫描。 */
+static void yy_verify_internal(void)
+{
+    yy_obj *o;
+    long recorded = 0;
+    long actual = 0;
+    for (o = yy_gc_objects; o; o = o->next_all)
+        recorded += o->gc_internal;
+    for (o = yy_gc_objects; o; o = o->next_all)
+        yy_trace_children(o, yy_count_edge, &actual);
+    if (recorded != actual)
+    {
+        fprintf(stderr, "内部错误：内部引用计数为 %ld，实际内部边为 %ld。\n", recorded, actual);
+        abort();
+    }
+}
+#endif
+
+/* 收集器用代数标记代替清零：每轮换一个新的标记值，内部边计数在写入时增量维护，
+ * 收集只做根标记与清扫。所有堆类型共用同一套子值遍历。 */
 static void yy_collect_cycles(void)
 {
-    yy_array *a;
-    yy_array *next;
-    int i;
+    yy_obj *o;
+    yy_obj *next;
 
-    if (yy_collecting || yy_gc_pause != 0 || !yy_arrays)
+    if (yy_collecting || yy_gc_pause != 0 || !yy_gc_objects)
         return;
     yy_collecting = 1;
 
     yy_gc_generation++;
     if (yy_gc_generation == 0)
     {
-        for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
-            a->h.gc_gen = 0;
+        for (o = yy_gc_objects; o; o = o->next_all)
+            o->gc_gen = 0;
         yy_gc_generation = 1;
     }
-
-    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+#ifndef YY_NDEBUG
+    yy_verify_internal();
+#endif
+    for (o = yy_gc_objects; o; o = o->next_all)
     {
-        if (a->h.rc > a->h.gc_internal)
-            yy_mark_array(a);
+        if (o->rc > o->gc_internal)
+            yy_mark_object(o);
     }
 
-    a = yy_arrays;
-    while (a)
+    o = yy_gc_objects;
+    while (o)
     {
-        next = (yy_array *)a->h.next_all;
-        if (a->h.gc_gen != yy_gc_generation)
+        next = o->next_all;
+        if (o->gc_gen != yy_gc_generation)
         {
-            for (i = 0; i < a->len; i++)
-            {
-                yy_value item = a->items[i];
-                if (item.kind == YY_BIAO && item.array)
-                {
-                    if (item.array->h.gc_gen != yy_gc_generation)
-                        continue;
-                    if (item.array->h.gc_internal > 0)
-                        item.array->h.gc_internal--;
-                    if (item.array->h.rc > 0)
-                        item.array->h.rc--;
-                }
-                else
-                {
-                    yy_release(item);
-                }
-            }
-            free(a->map_slots);
-            free(a->items);
-            if (a->h.prev_all)
-                a->h.prev_all->next_all = a->h.next_all;
-            else
-                yy_arrays = (yy_array *)a->h.next_all;
-            if (a->h.next_all)
-                a->h.next_all->prev_all = a->h.prev_all;
-            free(a);
-            yy_live_arrays--;
+            yy_trace_children(o, yy_sweep_child, NULL);
+            yy_gc_unregister(o);
+            yy_free_object(o);
         }
-        a = next;
+        o = next;
     }
 
     yy_collecting = 0;
@@ -1233,11 +1314,7 @@ yy_value yy_arr_new(void)
     a->h.kind = YY_BIAO;
     a->h.gc_internal = 0;
     a->h.gc_gen = 0;
-    a->h.prev_all = NULL;
-    a->h.next_all = (yy_obj *)yy_arrays;
-    if (yy_arrays)
-        yy_arrays->h.prev_all = &a->h;
-    yy_arrays = a;
+    yy_gc_register(&a->h);
     a->len = 0;
     a->cap = 0;
     a->items = NULL;
@@ -1248,7 +1325,6 @@ yy_value yy_arr_new(void)
     v.kind = YY_BIAO;
     v.array = a;
     v.owner = &a->h;
-    yy_live_arrays++;
     return v;
 }
 
@@ -1284,11 +1360,14 @@ void yy_arr_push(yy_value arr, yy_value item)
     a->items[a->len++] = item;
 }
 
+/* 先替换表项再释放旧值：释放可能触发收集，此时表项必须已经指向新值，
+ * 内部边计数与实际边保持一致。 */
 static void yy_arr_set(yy_array *a, int i, yy_value item)
 {
+    yy_value old = a->items[i];
     yy_slot_retain(item);
-    yy_slot_release(a->items[i]);
     a->items[i] = item;
+    yy_slot_release(old);
 }
 
 static void yy_need_table(yy_value v, const char *op)
@@ -1826,9 +1905,9 @@ void yy_init(void)
 }
 
 /* 诊断接口：返回当前存活的堆对象数，供运行库测试与调试使用。 */
-long yy_memory_live_arrays(void)
+long yy_memory_live_objects(void)
 {
-    return yy_live_arrays;
+    return yy_gc_object_count;
 }
 
 long yy_memory_live_strings(void)
