@@ -20,6 +20,7 @@
 #include <windows.h>
 #endif
 
+/* ===== 值模型 ===== */
 typedef struct yy_obj yy_obj;
 typedef struct yy_string yy_string;
 typedef struct yy_array yy_array;
@@ -83,6 +84,7 @@ struct yy_value
     int enum_order;
 };
 
+/* ===== 运行时状态 ===== */
 static int yy_line = 1;
 static int yy_column = 0;
 static const char *yy_file = "";
@@ -97,6 +99,7 @@ typedef struct
 static yy_call_frame yy_call_stack[YY_CALL_STACK_MAX];
 static int yy_call_depth = 0;
 static int yy_call_overflow = 0;
+
 static yy_obj *yy_gc_objects = NULL;
 /* 对象栈保留四千零九十六项的容量；更深的栈用完即整块释放。 */
 #define YY_OBJ_STACK_KEEP 4096
@@ -167,6 +170,7 @@ static yy_obj **yy_roots = NULL;
 static size_t yy_root_count = 0;
 static size_t yy_root_cap = 0;
 
+/* ===== 前向声明 ===== */
 static yy_value yy_retain(yy_value v);
 static void yy_root_sync(yy_obj *o);
 static void yy_mark_push(yy_obj *o);
@@ -176,8 +180,10 @@ static void yy_gc_begin(void);
 static void yy_release(yy_value v);
 static void yy_destroy(yy_obj *o);
 static void yy_collect_cycles(void);
+static size_t yy_gc_hint_limit(void);
 yy_value yy_add(yy_value a, yy_value b);
 
+/* ===== 诊断与调用栈 ===== */
 void yy_set_location(const char *file, int line, int column)
 {
     yy_file = file ? file : "";
@@ -242,6 +248,27 @@ static void yy_print_error_prefix(const char *code)
         fprintf(stderr, "运行错误[%s]：", code);
 }
 
+static void yy_error_code(const char *code, const char *fmt, ...)
+{
+    va_list ap;
+    fflush(stdout);
+    yy_print_error_prefix(code);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    yy_print_call_stack();
+    exit(2);
+}
+
+#define yy_error(...) yy_error_code("R0001", __VA_ARGS__)
+#define yy_error_type(...) yy_error_code("R1001", __VA_ARGS__)
+#define yy_error_math(...) yy_error_code("R2001", __VA_ARGS__)
+#define yy_error_index(...) yy_error_code("R3001", __VA_ARGS__)
+#define yy_error_assert(...) yy_error_code("R4001", __VA_ARGS__)
+#define yy_error_call(...) yy_error_code("R5001", __VA_ARGS__)
+#define yy_error_resource(...) yy_error_code("R9001", __VA_ARGS__)
+
 static void yy_alloc_fail(void)
 {
     fflush(stdout);
@@ -251,7 +278,8 @@ static void yy_alloc_fail(void)
     exit(3);
 }
 
-/* 对象内存池：不超过四 KiB 的分配按十六字节分级，从整块区里切分，释放只把块挂回本级空闲链，
+/* ===== 对象内存池 =====
+ * 不超过四 KiB 的分配按十六字节分级，从整块区里切分，释放只把块挂回本级空闲链，
  * 不调用系统堆；更大的块走系统堆，释放后缓存复用。收集器的释放段因此不会触发系统堆归还页面的长尾停顿。
  * 空闲链节点存放在块载荷首部，块头记录级别与容量。 */
 #define YY_POOL_UNIT 16
@@ -439,27 +467,7 @@ static void yy_pool_release(void)
 #endif
 }
 
-static void yy_error_code(const char *code, const char *fmt, ...)
-{
-    va_list ap;
-    fflush(stdout);
-    yy_print_error_prefix(code);
-    va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
-    va_end(ap);
-    fputc('\n', stderr);
-    yy_print_call_stack();
-    exit(2);
-}
-
-#define yy_error(...) yy_error_code("R0001", __VA_ARGS__)
-#define yy_error_type(...) yy_error_code("R1001", __VA_ARGS__)
-#define yy_error_math(...) yy_error_code("R2001", __VA_ARGS__)
-#define yy_error_index(...) yy_error_code("R3001", __VA_ARGS__)
-#define yy_error_assert(...) yy_error_code("R4001", __VA_ARGS__)
-#define yy_error_call(...) yy_error_code("R5001", __VA_ARGS__)
-#define yy_error_resource(...) yy_error_code("R9001", __VA_ARGS__)
-
+/* ===== 值构造与类型名 ===== */
 static const char *yy_type_name(const yy_value *v)
 {
     switch (v->kind)
@@ -629,6 +637,7 @@ yy_value yy_enum_value(const char *enum_name, const char *enum_case, int order)
     return v;
 }
 
+/* ===== 引用计数与根表 ===== */
 static yy_value yy_retain(yy_value v)
 {
     if (v.owner)
@@ -746,6 +755,7 @@ static void yy_gc_unregister(yy_obj *o)
     yy_gc_object_count--;
 }
 
+/* ===== 子值遍历与销毁 ===== */
 typedef void (*yy_child_fn)(yy_value child, void *context);
 
 /* 子值遍历：标记与清扫都从这里取得对象的子值，新增堆类型只需扩展这一处。 */
@@ -865,13 +875,7 @@ static void yy_destroy(yy_obj *o)
     yy_obj_stack_release(&yy_destroy_stack, &yy_destroy_len, &yy_destroy_cap);
 }
 
-/* 收集成本随存活对象数增长；提示阈值同步放大，保持均摊成本稳定。 */
-static size_t yy_gc_hint_limit(void)
-{
-    size_t limit = yy_gc_object_count > 0 ? (size_t)yy_gc_object_count / 8 : 0;
-    return limit > 8 ? limit : 8;
-}
-
+/* ===== 释放与赋值 ===== */
 static void yy_release(yy_value v)
 {
     yy_obj *o = v.owner;
@@ -930,45 +934,12 @@ void yy_increment(yy_value *slot)
     yy_release(n);
 }
 
-size_t yy_scope_mark(void)
+/* ===== 循环收集 ===== */
+/* 收集成本随存活对象数增长；提示阈值同步放大，保持均摊成本稳定。 */
+static size_t yy_gc_hint_limit(void)
 {
-    return yy_scope_count;
-}
-
-void yy_scope_bind(yy_value *slot)
-{
-    if (yy_scope_count == yy_scope_cap)
-    {
-        yy_scope_cap = yy_scope_cap ? yy_scope_cap * 2 : 64;
-        yy_scope_slots = realloc(yy_scope_slots, sizeof(*yy_scope_slots) * yy_scope_cap);
-        if (!yy_scope_slots)
-            yy_alloc_fail();
-    }
-    yy_scope_slots[yy_scope_count++] = slot;
-}
-
-void yy_scope_release(size_t mark)
-{
-    while (yy_scope_count > mark)
-    {
-        yy_value *slot = yy_scope_slots[--yy_scope_count];
-        if (!slot)
-            continue;
-        yy_release(*slot);
-        *slot = yy_nil();
-    }
-}
-
-void yy_register_global(yy_value *slot)
-{
-    if (yy_global_count == yy_global_cap)
-    {
-        yy_global_cap = yy_global_cap ? yy_global_cap * 2 : 16;
-        yy_globals = realloc(yy_globals, sizeof(*yy_globals) * yy_global_cap);
-        if (!yy_globals)
-            yy_alloc_fail();
-    }
-    yy_globals[yy_global_count++] = slot;
+    size_t limit = yy_gc_object_count > 0 ? (size_t)yy_gc_object_count / 8 : 0;
+    return limit > 8 ? limit : 8;
 }
 
 static void yy_mark_stack_push(yy_obj *o, int index)
@@ -1285,6 +1256,49 @@ static void yy_collect_cycles(void)
         yy_free_slice(YY_GC_DRAIN);
 }
 
+/* ===== 作用域与全局槽 ===== */
+size_t yy_scope_mark(void)
+{
+    return yy_scope_count;
+}
+
+void yy_scope_bind(yy_value *slot)
+{
+    if (yy_scope_count == yy_scope_cap)
+    {
+        yy_scope_cap = yy_scope_cap ? yy_scope_cap * 2 : 64;
+        yy_scope_slots = realloc(yy_scope_slots, sizeof(*yy_scope_slots) * yy_scope_cap);
+        if (!yy_scope_slots)
+            yy_alloc_fail();
+    }
+    yy_scope_slots[yy_scope_count++] = slot;
+}
+
+void yy_scope_release(size_t mark)
+{
+    while (yy_scope_count > mark)
+    {
+        yy_value *slot = yy_scope_slots[--yy_scope_count];
+        if (!slot)
+            continue;
+        yy_release(*slot);
+        *slot = yy_nil();
+    }
+}
+
+void yy_register_global(yy_value *slot)
+{
+    if (yy_global_count == yy_global_cap)
+    {
+        yy_global_cap = yy_global_cap ? yy_global_cap * 2 : 16;
+        yy_globals = realloc(yy_globals, sizeof(*yy_globals) * yy_global_cap);
+        if (!yy_globals)
+            yy_alloc_fail();
+    }
+    yy_globals[yy_global_count++] = slot;
+}
+
+/* ===== 文本 ===== */
 typedef struct
 {
     char *data;
@@ -1503,11 +1517,13 @@ static void yy_text_append_bytes(yy_value *slot, const char *右, size_t 右长,
     slot->text = p->data;
 }
 
-static void yy_text_append(yy_value *slot, yy_value rhs)
+/* 独占字符串上原地追加右值的文本形式；显式转换时右值一律按“文本”结果处理。
+ * 独占判断失败时回落为常规拼接，由 yy_add 负责类型检查。 */
+static void yy_text_append_value(yy_value *slot, yy_value rhs, int 显式)
 {
     if (slot->kind == YY_WEN && slot->owner && slot->owner->kind == YY_WEN &&
         slot->owner->rc == 1 &&
-        (rhs.kind == YY_WEN || rhs.kind == YY_SHU || rhs.kind == YY_ZHENG ||
+        (显式 || rhs.kind == YY_WEN || rhs.kind == YY_SHU || rhs.kind == YY_ZHENG ||
          rhs.kind == YY_ZIJIE || rhs.kind == YY_BIAO || rhs.kind == YY_MEI))
     {
         if (rhs.kind == YY_SHU)
@@ -1546,62 +1562,32 @@ static void yy_text_append(yy_value *slot, yy_value rhs)
     }
 
     {
-        yy_value 结果 = yy_add(*slot, rhs);
+        yy_value 结果;
+        if (显式 && rhs.kind != YY_WEN)
+        {
+            yy_value 文本 = yy_to_text(rhs);
+            结果 = yy_add(*slot, 文本);
+            yy_release(文本);
+        }
+        else
+            结果 = yy_add(*slot, rhs);
         yy_assign(slot, 结果);
         yy_release(结果);
     }
+}
+
+static void yy_text_append(yy_value *slot, yy_value rhs)
+{
+    yy_text_append_value(slot, rhs, 0);
 }
 
 /* 显式文本转换追加：右值按“文本”函数的结果处理。 */
 static void yy_text_append_text(yy_value *slot, yy_value rhs)
 {
-    if (slot->kind == YY_WEN && slot->owner && slot->owner->kind == YY_WEN &&
-        slot->owner->rc == 1)
-    {
-        if (rhs.kind == YY_SHU)
-        {
-            char buf[64];
-            size_t 右长 = yy_format_num(rhs.num, buf, sizeof buf);
-            yy_text_append_bytes(slot, buf, 右长, 0);
-            return;
-        }
-        if (rhs.kind == YY_ZHENG || rhs.kind == YY_ZIJIE)
-        {
-            char buf[32];
-            size_t 右长 = yy_format_int((int)rhs.integer, buf, sizeof buf);
-            yy_text_append_bytes(slot, buf, 右长, 0);
-            return;
-        }
-        if (rhs.kind == YY_WEN)
-        {
-            const char *右 = yy_text_data(rhs);
-            size_t 右长 = yy_text_len(rhs);
-            int 自身 = rhs.owner == slot->owner;
-            if (自身)
-                右长 = ((yy_string *)slot->owner)->len;
-            yy_text_append_bytes(slot, 右, 右长, 自身);
-            return;
-        }
-
-        {
-            yy_value 文本 = yy_to_text(rhs);
-            const char *右 = yy_text_data(文本);
-            size_t 右长 = yy_text_len(文本);
-            yy_text_append_bytes(slot, 右, 右长, 0);
-            yy_release(文本);
-            return;
-        }
-    }
-
-    {
-        yy_value 文本 = yy_to_text(rhs);
-        yy_value 结果 = yy_add(*slot, 文本);
-        yy_assign(slot, 结果);
-        yy_release(结果);
-        yy_release(文本);
-    }
+    yy_text_append_value(slot, rhs, 1);
 }
 
+/* ===== 输出与真值 ===== */
 void yy_print_value(yy_value v)
 {
     yy_value text = yy_to_text(v);
@@ -1630,6 +1616,7 @@ int yy_truth(yy_value v)
     }
 }
 
+/* ===== 运算 ===== */
 static void yy_need_num(const char *op, yy_value v)
 {
     if (!yy_is_num_kind(v.kind))
@@ -1894,6 +1881,7 @@ yy_value yy_ge(yy_value a, yy_value b)
     return yy_bool(c >= 0);
 }
 
+/* ===== 表与映射 ===== */
 yy_value yy_arr_new(void)
 {
     yy_value v = yy_nil();
@@ -2152,7 +2140,8 @@ yy_value yy_map_values(yy_value v)
     return 结果;
 }
 
-/* 枚举：值按值复制，类型名与案例名指向生成的 C 字符串常量。 */
+/* ===== 枚举 =====
+ * 值按值复制，类型名与案例名指向生成的 C 字符串常量。 */
 
 static void yy_need_enum(yy_value v, const char *op)
 {
@@ -2172,7 +2161,7 @@ yy_value yy_enum_order(yy_value v)
     return yy_num((double)v.enum_order);
 }
 
-/* 内置函数 */
+/* ===== 内置函数 ===== */
 
 typedef yy_value (*yy_builtin_fn)(yy_value *args, int argc);
 
@@ -2483,6 +2472,7 @@ yy_value yy_call(const char *name, yy_value *args, int argc)
     return yy_nil();
 }
 
+/* ===== 生命周期 ===== */
 void yy_init(void)
 {
     if (yy_inited)
