@@ -18,6 +18,8 @@ struct 依赖包
     string 清单摘要;
     string[] 模块路径;
     string[] 依赖名;
+    bool 公开全部 = true;
+    string[] 公开模块;
 }
 
 /// 项目清单解析后的路径、配置与完整依赖图。所有路径均为绝对路径。

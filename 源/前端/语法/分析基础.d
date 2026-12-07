@@ -29,6 +29,8 @@ class 分析基础
     protected string[] 导入链;
     protected string 文件;
     protected string 命名空间;
+    /// 当前模块所属包。单文件编译与标准库模块为空。
+    public string 包名;
     /// 当前模块可见的裸函数名到函数键的映射。同名函数可以对应多个键。
     protected string[][string] 可见函数;
     /// 当前模块可见的模块命名空间。导入名与别名只在本模块内有效。

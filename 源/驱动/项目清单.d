@@ -2,6 +2,7 @@ module 驱动.项目清单;
 
 import std.algorithm.searching : canFind;
 import std.algorithm.sorting : sort;
+import std.array : join, split;
 import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : exists, getcwd, isDir, isFile, read, readText;
@@ -26,6 +27,8 @@ private struct 清单数据
     string 输出;
     string 测试入口;
     string[] 模块路径;
+    bool 公开全部 = true;
+    string[] 公开模块;
     依赖声明[] 依赖;
 }
 
@@ -102,6 +105,22 @@ private string[] 取字符串数组(JSONValue[string] 对象, string 键)
         结果 ~= 项.str;
     }
     return 结果;
+}
+
+private string 规范公开模块(string 名)
+{
+    auto 规范 = 名.strip;
+    if (规范.length == 0)
+        throw new Exception("项目清单：模块.公开 中的模块名不能为空。");
+    auto 段 = 规范.split("·");
+    foreach (段名; 段)
+    {
+        if (段名.length == 0)
+            throw new Exception("项目清单：模块.公开 的“" ~ 名 ~ "”中“·”两侧应写名称。");
+        if (段名 == "." || 段名 == ".." || 段名.canFind('/') || 段名.canFind('\\'))
+            throw new Exception("项目清单：模块.公开 含有非法模块名“" ~ 名 ~ "”。");
+    }
+    return 段.join("·");
 }
 
 private 依赖声明[] 读取依赖声明(JSONValue[string] 根对象)
@@ -199,6 +218,17 @@ private 清单数据 读取清单(string 清单, bool 需要入口)
         数据.模块路径 = 取字符串数组(模块对象, "搜索路径");
         if (数据.模块路径.length == 0)
             数据.模块路径 = ["源", "模块"];
+        if ("公开" in 模块对象)
+        {
+            数据.公开全部 = false;
+            foreach (名; 取字符串数组(模块对象, "公开"))
+            {
+                auto 规范 = 规范公开模块(名);
+                if (数据.公开模块.canFind(规范))
+                    throw new Exception("项目清单：模块.公开 中的“" ~ 规范 ~ "”重复。");
+                数据.公开模块 ~= 规范;
+            }
+        }
     }
     else
         数据.模块路径 = ["源", "模块"];
@@ -280,6 +310,8 @@ private string 解析一个依赖(ref 项目配置 项目, 依赖声明 声明, 
     string[] 模块路径 = [buildPath(根, "源"), buildPath(根, "模块")];
     依赖声明[] 子依赖;
     string 摘要;
+    bool 公开全部 = true;
+    string[] 公开模块;
     if (exists(清单) && isFile(清单))
     {
         auto 数据 = 读取清单(清单, false);
@@ -288,6 +320,8 @@ private string 解析一个依赖(ref 项目配置 项目, 依赖声明 声明, 
         模块路径 = 解析路径列表(根, 数据.模块路径);
         子依赖 = 绝对化依赖(根, 数据.依赖);
         摘要 = 清单摘要(清单);
+        公开全部 = 数据.公开全部;
+        公开模块 = 数据.公开模块;
     }
     else if (!是通配约束(声明.版本约束))
         throw new Exception("依赖“" ~ 声明.名称 ~ "”缺少项目清单，无法校验版本约束“" ~
@@ -322,7 +356,8 @@ private string 解析一个依赖(ref 项目配置 项目, 依赖声明 声明, 
         return 包名;
     }
 
-    项目.依赖表[包名] = 依赖包(包名, 版本, 根, 清单, 摘要, 模块路径, []);
+    项目.依赖表[包名] = 依赖包(包名, 版本, 根, 清单, 摘要, 模块路径, [],
+        公开全部, 公开模块);
     auto 当前 = 项目.依赖表[包名];
     auto 子栈 = 栈 ~ 包名;
     foreach (子; 子依赖)
@@ -409,23 +444,6 @@ string 找项目清单(string 起目录 = "")
         目录 = 父目录;
     }
     throw new Exception("找不到项目清单“项目.json”。请在项目根目录运行，或用“--清单”指定清单路径。");
-}
-
-/// 项目模块搜索路径：项目根、清单中的模块路径、全部已解析依赖包。
-/// 依赖按名称排序，保证未限定模块名的解析顺序稳定。
-string[] 项目模块路径(项目配置 项目)
-{
-    string[] 路径;
-    路径 ~= 项目.根目录;
-    路径 ~= 项目.模块路径;
-    auto 依赖名 = 项目.依赖表.keys;
-    依赖名.sort;
-    foreach (名; 依赖名)
-    {
-        路径 ~= 项目.依赖表[名].根目录;
-        路径 ~= 项目.依赖表[名].模块路径;
-    }
-    return 路径;
 }
 
 /// 项目自身模块路径：项目根与清单中的模块路径。

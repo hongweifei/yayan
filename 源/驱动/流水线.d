@@ -10,6 +10,7 @@ import std.stdio;
 import 后端.C.后端 : C后端;
 import 基础.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
 import 前端.分析;
+import 前端.编译状态 : 包规则;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.构建模式 : 构建模式;
 import 驱动.命令行;
@@ -47,7 +48,8 @@ private void 清理临时C(bool 临时, string C文件)
 
 int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false,
     string[][string] 包搜索路径 = null, string 语言 = "中文",
-    构建模式 模式 = 构建模式.标准)
+    构建模式 模式 = 构建模式.标准, 包规则[string] 包规则表 = null,
+    string 根包名 = "")
 {
     if (!exists(源文件))
     {
@@ -55,7 +57,8 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
         return 1;
     }
 
-    auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言);
+    auto 树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言, null,
+        包规则表, 根包名);
     auto C源 = (new C后端(模式 == 构建模式.调试)).生成(树);
 
     auto 输出目录 = dirName(输出);
