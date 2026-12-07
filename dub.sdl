@@ -7,7 +7,7 @@ configuration "application" {
     targetPath "构建"
     sourcePaths "源"
     mainSourceFile "源/主程序.d"
-    stringImportPaths "运行库"
+    stringImportPaths "运行库" "运行库/裸机/x86_64"
 }
 
 configuration "unittest" {

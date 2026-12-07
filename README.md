@@ -30,7 +30,7 @@ dub build --build=release
 
 | 命令 | 作用 |
 | --- | --- |
-| `雅言 编译 源文件` | 编译单个源文件为原生可执行文件，可用 `-o` 指定输出名，`--语言` 指定源码语言，`--调试` 或 `--发布` 选择构建模式 |
+| `雅言 编译 源文件` | 编译单个源文件为原生可执行文件，可用 `-o` 指定输出名，`--语言` 指定源码语言，`--目标 裸机` 生成 x86_64 + Limine 的 ISO，`--调试` 或 `--发布` 选择构建模式 |
 | `雅言 构建` | 读取 `项目.json`，编译项目入口，按清单中的语言字段选择前端，可用 `--调试` 或 `--发布` 选择构建模式 |
 | `雅言 运行` | 构建项目并运行产物，`--` 之后的参数传给程序，可用 `--调试` 或 `--发布` 选择构建模式 |
 | `雅言 测试` | 构建并运行测试入口，以退出码判定结果，可用 `--调试` 或 `--发布` 选择构建模式 |
@@ -420,6 +420,28 @@ flowchart LR
 DUB 依据 `dub.sdl` 编译 `源` 下的 D 文件，入口为 `源/主程序.d`，产物写入 `构建/雅言`。`源/后端/C/运行库.d` 在编译期通过 `import("雅言运行库.c")` 读取 `运行库/雅言运行库.c`，运行库因此嵌入编译器可执行文件。编译器在编译雅言程序时，把运行库与生成的 C 代码一起交给本机 C 编译器。C 编译器的查找顺序为 clang、gcc、cc、tcc，Windows 再尝试 cl。
 
 运行库开头是平台接口：标准输出与诊断、堆分配、进程终止、随机数与宿主初始化由 `yy_platform_*` 函数承担。宿主实现使用标准 C 库；移植到新的运行环境时替换这一节，并由目标提供 C 标准库，值模型、内存池与收集器保持不变。
+
+## 裸机目标
+
+`--目标 裸机` 把雅言程序编译为 x86_64 裸机 ELF，再打包成可由 Limine 引导的混合 ISO。程序从 `_start` 进入，建立 64 KiB 栈，调用生成的 `main`；标准输出、标准错误与运行期诊断都写到 COM1 串口（115200 波特率、8N1）。`malloc` 使用 128 MiB 静态堆，可用环境变量 `雅言裸机堆`（单位 MiB）覆盖；`sbrk`、`write` 与 `_exit` 由 `运行库/裸机/x86_64/平台.c` 提供，其余 C 标准库函数来自 picolibc。
+
+```powershell
+.\构建\雅言.exe 编译 .\示例\裸机.雅 --目标 裸机 -o .\构建\裸机测试\yayan-bare.iso
+qemu-system-x86_64 -M q35 -m 256M -cdrom .\构建\裸机测试\yayan-bare.iso -boot d -serial stdio -display none
+```
+
+命令会同时留下同名的 `.elf`，便于反汇编和调试；`--保留C` 还会留下生成的 `.c`。中间文件在失败时保留并打印路径。
+
+裸机目标需要 clang、PIC 版 picolibc、Limine 与 xorriso。默认路径为 `C:\BuildTools\picolibc\install-pic`、`C:\BuildTools\limine` 与 `C:\BuildTools\xorriso\xorriso.exe`，可用环境变量 `雅言PICOLIBC`、`雅言LIMINE`、`雅言XORRISO` 覆盖。picolibc 必须带 `-fPIC` 构建，否则其绝对重定位无法链接到 `0xffffffff80000000` 的内核地址；交叉配置模板见 `运行库/裸机/picolibc-cross.txt`。
+
+```powershell
+cd C:\BuildTools\picolibc
+Copy-Item C:\Projects\雅言\运行库\裸机\picolibc-cross.txt .
+meson setup build-x86_64-pic --cross-file picolibc-cross.txt --buildtype=release --prefix=C:/BuildTools/picolibc/install-pic -Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=false -Dposix-console=true -Dformat-default=double -Dio-long-long=true -Dio-float-exact=true -Dassert-verbose=false -Dfast-memfuncs=true -Dspecsdir=none -Dsingle-thread=true -Dthread-local-storage=false
+ninja -C build-x86_64-pic install
+```
+
+启动代码、平台实现、链接脚本与 `limine.conf` 位于 `运行库/裸机/x86_64`，通过 `import()` 嵌入编译器。链接脚本把内核放在高半区 `0xffffffff80000000`，并按 4 KiB 页分开只读、可执行与可写段；Limine 要求不同权限的段不得共享同一内存页。
 
 ## 测试
 

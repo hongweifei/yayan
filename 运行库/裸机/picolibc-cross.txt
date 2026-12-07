@@ -1,0 +1,13 @@
+[binaries]
+c = ['zig', 'cc', '-target', 'x86_64-freestanding', '-mcpu=baseline']
+ar = ['zig', 'ar']
+strip = ['zig', 'strip']
+
+[built-in options]
+c_args = ['-fPIC']
+
+[host_machine]
+system = 'none'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

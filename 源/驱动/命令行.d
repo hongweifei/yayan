@@ -28,7 +28,7 @@ void 打印帮助()
     writeln("雅言编译器 " ~ 版本号);
     writeln("");
     writeln("用法：");
-    writeln("  雅言 编译 源文件（可选：-o 输出文件；--语言 中文|英文|日文；--调试；--发布；也可加 --保留C）");
+    writeln("  雅言 编译 源文件（可选：-o 输出文件；--语言 中文|英文|日文；--目标 宿主|裸机；--调试；--发布；也可加 --保留C）");
     writeln("  雅言 构建（可选：--清单 项目.json；--强制；--调试；--发布；--保留C）");
     writeln("  雅言 运行（可选：--清单 项目.json；--强制；--调试；--发布；-- 程序参数）");
     writeln("  雅言 测试（可选：--清单 项目.json；--强制；--调试；--发布；--保留C）");
@@ -59,6 +59,7 @@ void 打印帮助()
     writeln("  “--发布”使用 -O2 并关闭断言；默认构建保留断言。");
     writeln("  源码语言可用“--语言”指定：中文、英文、日文。");
     writeln("  源文件首行也可写“#语言 中文”等指令覆盖默认语言。");
+    writeln("  “--目标 裸机”生成 x86_64 + Limine 的 ISO，需安装 clang、PIC 版 picolibc、Limine 与 xorriso。");
 }
 
 struct 选项
@@ -66,6 +67,7 @@ struct 选项
     string 源文件;
     string 输出;
     string 语言 = "中文";
+    string 目标 = "宿主";
     bool 保留C;
     bool JSON;
     构建模式 模式;
@@ -88,6 +90,14 @@ struct 选项
             if (i + 1 >= 参数.length)
                 throw new Exception("“--语言”之后应写语言名称。");
             o.语言 = 参数[++i];
+        }
+        else if (a == "--目标")
+        {
+            if (i + 1 >= 参数.length)
+                throw new Exception("“--目标”之后应写目标名称。");
+            o.目标 = 参数[++i];
+            if (o.目标 != "宿主" && o.目标 != "裸机")
+                throw new Exception("“--目标”只支持“宿主”与“裸机”。");
         }
         else if (a == "--保留C")
             o.保留C = true;

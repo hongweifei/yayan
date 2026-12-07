@@ -1,0 +1,308 @@
+module 驱动.裸机;
+
+import std.file : copy, exists, isFile, mkdirRecurse, remove, rmdirRecurse, tempDir, write;
+import std.format : format;
+import std.path : buildPath, dirName, setExtension;
+import std.process : Config, environment, execute;
+import std.random : uniform;
+import std.stdio : stderr, writeln;
+
+import 后端.C.后端 : C后端;
+import 后端.C.裸机 : 启动源, 平台源, 链接脚本, 引导配置;
+import 前端.分析 : 分析源文件;
+import 前端.编译状态 : 包规则;
+import 驱动.构建模式 : 构建模式;
+import 驱动.工具链 : 编译器, 找C编译器;
+import 驱动.平台 : 查程序, 可执行后缀;
+
+private string 取环境(string[] 名称)
+{
+    foreach (名; 名称)
+    {
+        auto 值 = environment.get(名);
+        if (值.length > 0)
+            return 值;
+    }
+    return "";
+}
+
+private string 默认裸机库目录()
+{
+    version (Windows)
+        return `C:\BuildTools\picolibc\install-pic`;
+    else
+        return "/usr/local/lib/picolibc";
+}
+
+private string 默认Limine目录()
+{
+    version (Windows)
+        return `C:\BuildTools\limine`;
+    else
+        return "/usr/local/share/limine";
+}
+
+private string 默认Xorriso()
+{
+    version (Windows)
+        return `C:\BuildTools\xorriso\xorriso.exe`;
+    else
+        return "";
+}
+
+private bool 检查文件(string 路径, string 说明)
+{
+    if (!exists(路径) || !isFile(路径))
+    {
+        stderr.writeln("找不到" ~ 说明 ~ "：" ~ 路径);
+        return false;
+    }
+    return true;
+}
+
+private bool 执行命令(string[] 命令, string 说明, out string 输出, string 工作目录 = null)
+{
+    try
+    {
+        auto 结果 = execute(命令, null, Config.none, ulong.max, 工作目录);
+        输出 = 结果.output;
+        if (结果.status != 0)
+        {
+            stderr.writeln(说明 ~ "失败：");
+            if (输出.length > 0)
+                stderr.write(输出);
+            return false;
+        }
+        return true;
+    }
+    catch (Exception e)
+    {
+        stderr.writeln("无法启动" ~ 说明 ~ "：" ~ e.msg);
+        return false;
+    }
+}
+
+private string 找链接器(string clang路径)
+{
+    auto 链接器 = 查程序("ld.lld");
+    if (链接器.length > 0)
+        return 链接器;
+    auto 相邻 = buildPath(dirName(clang路径), "ld.lld" ~ 可执行后缀());
+    if (exists(相邻) && isFile(相邻))
+        return 相邻;
+    return "";
+}
+
+private string 找Limine()
+{
+    auto 目录 = 取环境(["YAYAN_LIMINE", "雅言LIMINE"]);
+    if (目录.length == 0)
+        目录 = 默认Limine目录();
+    auto 名称 = "limine" ~ 可执行后缀();
+    return buildPath(目录, 名称);
+}
+
+private string 找Xorriso()
+{
+    auto 路径 = 取环境(["YAYAN_XORRISO", "雅言XORRISO"]);
+    if (路径.length > 0)
+        return 路径;
+    auto 程序 = 查程序("xorriso");
+    if (程序.length > 0)
+        return 程序;
+    return 默认Xorriso();
+}
+
+/// 把生成的 C 编译为 x86_64 裸机 ELF，再打包成 Limine ISO。
+int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool 保留C,
+    string 语言, 构建模式 模式, string[][string] 包搜索路径 = null,
+    包规则[string] 包规则表 = null, string 根包名 = "")
+{
+    if (!exists(源文件))
+    {
+        stderr.writeln("找不到源文件：" ~ 源文件);
+        return 1;
+    }
+
+    auto 语法树 = 分析源文件(源文件, 模块路径, true, 包搜索路径, 语言, null,
+        包规则表, 根包名);
+    auto C源 = (new C后端(模式 == 构建模式.调试)).生成(语法树);
+
+    auto 编译器实例 = 找C编译器();
+    if (编译器实例.类型 != "clang")
+    {
+        version (Windows)
+        {
+            auto 已知 = `C:\Program Files\LLVM\bin\clang.exe`;
+            if (exists(已知))
+                编译器实例 = 编译器(已知, "clang");
+        }
+    }
+    if (编译器实例.类型 != "clang")
+    {
+        stderr.writeln("裸机目标需要 clang 作为 C 编译器。");
+        return 1;
+    }
+
+    auto 链接器 = 找链接器(编译器实例.路径);
+    if (链接器.length == 0)
+    {
+        stderr.writeln("找不到链接器 ld.lld。");
+        return 1;
+    }
+    if (!检查文件(链接器, "链接器 ld.lld"))
+        return 1;
+
+    auto 库目录 = 取环境(["YAYAN_PICOLIBC", "雅言PICOLIBC"]);
+    if (库目录.length == 0)
+        库目录 = 默认裸机库目录();
+    auto 头目录 = buildPath(库目录, "include");
+    auto 静态库 = buildPath(库目录, "lib", "libc.a");
+    if (!检查文件(buildPath(头目录, "stdio.h"), "picolibc 头文件"))
+        return 1;
+    if (!检查文件(静态库, "picolibc 静态库"))
+        return 1;
+
+    auto limine = 找Limine();
+    if (!检查文件(limine, "Limine 工具"))
+        return 1;
+    auto limine目录 = dirName(limine);
+    auto BIOS光盘 = buildPath(limine目录, "limine-bios-cd.bin");
+    auto BIOS系统 = buildPath(limine目录, "limine-bios.sys");
+    auto UEFI光盘 = buildPath(limine目录, "limine-uefi-cd.bin");
+    if (!检查文件(BIOS光盘, "Limine BIOS 光盘引导文件"))
+        return 1;
+    if (!检查文件(BIOS系统, "Limine BIOS 系统文件"))
+        return 1;
+    if (!检查文件(UEFI光盘, "Limine UEFI 光盘引导文件"))
+        return 1;
+
+    auto xorriso = 找Xorriso();
+    if (!检查文件(xorriso, "xorriso"))
+        return 1;
+
+    auto 输出目录 = dirName(输出);
+    if (输出目录.length > 0 && !exists(输出目录))
+        mkdirRecurse(输出目录);
+
+    auto 临时目录 = buildPath(tempDir(), format("雅言裸机_%08x", uniform(0, uint.max)));
+    mkdirRecurse(临时目录);
+
+    auto 程序C = buildPath(临时目录, "程序.c");
+    auto 启动S = buildPath(临时目录, "启动.S");
+    auto 平台C = buildPath(临时目录, "平台.c");
+    auto 链接文件 = buildPath(临时目录, "链接.ld");
+    auto 程序O = buildPath(临时目录, "程序.o");
+    auto 启动O = buildPath(临时目录, "启动.o");
+    auto 平台O = buildPath(临时目录, "平台.o");
+    auto 内核 = buildPath(临时目录, "kernel.elf");
+    auto 镜像目录 = buildPath(临时目录, "iso");
+    auto 引导目录 = buildPath(镜像目录, "boot");
+    auto 配置目录 = buildPath(引导目录, "limine");
+
+    write(程序C, C源);
+    write(启动S, 启动源);
+    write(平台C, 平台源);
+    write(链接文件, 链接脚本);
+
+    if (保留C)
+    {
+        auto 保留路径 = setExtension(输出, "c");
+        write(保留路径, C源);
+    }
+
+    string[] 通用 = [
+        "--target=x86_64-unknown-none",
+        "-march=x86-64",
+        "-ffreestanding",
+        "-fno-pic",
+        "-fno-pie",
+        "-mno-red-zone",
+        "-mcmodel=kernel",
+        "-fno-stack-protector",
+        "-fno-asynchronous-unwind-tables",
+        "-fno-unwind-tables",
+        "-isystem", 头目录,
+    ];
+    auto 堆兆字节 = 取环境(["YAYAN_BAREMETAL_HEAP_MB", "雅言裸机堆"]);
+    if (堆兆字节.length > 0)
+        通用 ~= ["-DYY_BAREMETAL_HEAP_MB=" ~ 堆兆字节];
+    string[] 优化 = 模式 == 构建模式.调试 ? ["-g", "-O0"] : ["-O2"];
+
+    string 命令输出;
+    if (!执行命令([编译器实例.路径] ~ 通用 ~ ["-std=c11"] ~ 优化 ~
+        (模式 == 构建模式.发布 ? ["-DYY_NDEBUG"] : []) ~ ["-c", 平台C, "-o", 平台O],
+        "编译裸机平台", 命令输出))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+    if (!执行命令([编译器实例.路径] ~ 通用 ~ ["-std=c11"] ~ 优化 ~
+        (模式 == 构建模式.发布 ? ["-DYY_NDEBUG"] : []) ~ ["-c", 程序C, "-o", 程序O],
+        "编译雅言程序", 命令输出))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+    if (!执行命令([编译器实例.路径] ~ 通用 ~ ["-c", 启动S, "-o", 启动O],
+        "编译裸机启动代码", 命令输出))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+
+    if (!执行命令([链接器, "-T", 链接文件, "-o", 内核, 启动O, 平台O, 程序O,
+        "--start-group", 静态库, "--end-group"],
+        "链接裸机内核", 命令输出))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+
+    auto 内核副本 = setExtension(输出, "elf");
+    if (exists(内核副本))
+        remove(内核副本);
+    copy(内核, 内核副本);
+
+    mkdirRecurse(配置目录);
+    copy(内核, buildPath(引导目录, "kernel.elf"));
+    write(buildPath(配置目录, "limine.conf"), 引导配置);
+    copy(BIOS光盘, buildPath(配置目录, "limine-bios-cd.bin"));
+    copy(BIOS系统, buildPath(配置目录, "limine-bios.sys"));
+    copy(UEFI光盘, buildPath(配置目录, "limine-uefi-cd.bin"));
+
+    auto 临时镜像 = buildPath(临时目录, "yayan-bare.iso");
+
+    if (!执行命令([xorriso, "-as", "mkisofs",
+        "-b", "boot/limine/limine-bios-cd.bin",
+        "-no-emul-boot", "-boot-load-size", "4", "-boot-info-table",
+        "--efi-boot", "boot/limine/limine-uefi-cd.bin",
+        "-efi-boot-part", "--efi-boot-image", "--protective-msdos-label",
+        "iso", "-o", "yayan-bare.iso"],
+        "打包裸机 ISO", 命令输出, 临时目录))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+
+    if (exists(输出))
+        remove(输出);
+    copy(临时镜像, 输出);
+
+    if (!执行命令([limine, "bios-install", 输出],
+        "写入 Limine BIOS 引导", 命令输出))
+    {
+        stderr.writeln("保留的中间文件：" ~ 临时目录);
+        return 1;
+    }
+
+    try
+        rmdirRecurse(临时目录);
+    catch (Exception e)
+    {
+    }
+
+    writeln("已生成裸机内核：" ~ 内核副本);
+    writeln("已生成裸机镜像：" ~ 输出);
+    return 0;
+}

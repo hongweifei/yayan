@@ -16,6 +16,7 @@ import 驱动.构建模式 : 构建模式;
 import 驱动.命令行;
 import 驱动.平台 : 默认可执行文件;
 import 驱动.工具链;
+import 驱动.裸机 : 编译裸机;
 
 /// 先查环境变量指定的标准库目录，再查源文件目录、可执行文件相邻目录与当前目录。
 string[] 搜索路径(string 源文件)
@@ -119,6 +120,11 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
 int 命令编译(string[] 参数)
 {
     auto o = 解析选项(参数);
+    if (o.目标 == "裸机")
+    {
+        auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "iso");
+        return 编译裸机(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, o.语言, o.模式);
+    }
     auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
     return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言, o.模式);
 }
