@@ -745,12 +745,20 @@ yy_value yy_text_of(yy_value v)
     return yy_to_text(v);
 }
 
+/* 动态字符串保存长度；静态字面量没有对象头，仍需扫描。 */
+static size_t yy_text_len(yy_value v)
+{
+    if (v.owner && v.owner->kind == YY_WEN)
+        return ((yy_string *)v.owner)->len;
+    return strlen(yy_text_data(v));
+}
+
 static yy_value yy_text_concat(yy_value a, yy_value b)
 {
     const char *左 = yy_text_data(a);
     const char *右 = yy_text_data(b);
-    size_t 左长 = strlen(左);
-    size_t 右长 = strlen(右);
+    size_t 左长 = yy_text_len(a);
+    size_t 右长 = yy_text_len(b);
     yy_value v;
     yy_string *p;
     if (左长 > (size_t)-1 - 右长 - 1)
@@ -836,7 +844,7 @@ static void yy_text_append(yy_value *slot, yy_value rhs)
             if (转换)
                 文本 = yy_to_text(rhs);
             右 = yy_text_data(文本);
-            右长 = strlen(右);
+            右长 = yy_text_len(文本);
             自身 = 文本.owner == slot->owner;
             if (自身)
                 右长 = ((yy_string *)slot->owner)->len;
@@ -877,7 +885,7 @@ static void yy_text_append_text(yy_value *slot, yy_value rhs)
         if (rhs.kind == YY_WEN)
         {
             const char *右 = yy_text_data(rhs);
-            size_t 右长 = strlen(右);
+            size_t 右长 = yy_text_len(rhs);
             int 自身 = rhs.owner == slot->owner;
             if (自身)
                 右长 = ((yy_string *)slot->owner)->len;
@@ -888,7 +896,7 @@ static void yy_text_append_text(yy_value *slot, yy_value rhs)
         {
             yy_value 文本 = yy_to_text(rhs);
             const char *右 = yy_text_data(文本);
-            size_t 右长 = strlen(右);
+            size_t 右长 = yy_text_len(文本);
             yy_text_append_bytes(slot, 右, 右长, 0);
             yy_release(文本);
             return;
