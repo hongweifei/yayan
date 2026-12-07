@@ -26,3 +26,11 @@ configuration "更新快照" {
     sourcePaths "测试/工具"
     mainSourceFile "测试/工具/更新快照.d"
 }
+
+configuration "基准" {
+    targetType "executable"
+    targetName "雅言基准"
+    targetPath "构建/基准"
+    sourcePaths "基准"
+    mainSourceFile "基准/主程序.d"
+}
