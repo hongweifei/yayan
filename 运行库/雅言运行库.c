@@ -20,6 +20,84 @@
 #include <windows.h>
 #endif
 
+/* ===== 平台接口 =====
+ * 运行库只通过这一节接触宿主环境：标准输出与诊断、堆分配、进程终止、随机数。
+ * 移植到新的运行环境时替换本节实现，并由目标提供 C 标准库；其余代码保持不变。 */
+#define YY_PLATFORM_RANDOM_MAX ((unsigned)RAND_MAX)
+
+static void yy_platform_write_stdout(const char *数据, size_t 长度)
+{
+    (void)fwrite(数据, 1, 长度, stdout);
+}
+
+static void yy_platform_write_stderr(const char *数据, size_t 长度)
+{
+    (void)fwrite(数据, 1, 长度, stderr);
+}
+
+static void yy_platform_flush_stdout(void)
+{
+    fflush(stdout);
+}
+
+static void yy_platform_diag_va(const char *格式, va_list 参数)
+{
+    vfprintf(stderr, 格式, 参数);
+}
+
+static void yy_platform_diag(const char *格式, ...)
+{
+    va_list 参数;
+    va_start(参数, 格式);
+    yy_platform_diag_va(格式, 参数);
+    va_end(参数);
+}
+
+static void *yy_platform_alloc(size_t 大小)
+{
+    return malloc(大小);
+}
+
+static void *yy_platform_realloc(void *指针, size_t 大小)
+{
+    return realloc(指针, 大小);
+}
+
+static void yy_platform_free(void *指针)
+{
+    free(指针);
+}
+
+static void yy_platform_exit(int 状态)
+{
+    exit(状态);
+}
+
+static void yy_platform_abort(void)
+{
+    abort();
+}
+
+static void yy_platform_randomize(void)
+{
+    srand((unsigned)time(NULL));
+}
+
+static unsigned yy_platform_random(void)
+{
+    return (unsigned)rand();
+}
+
+static void yy_platform_init(void)
+{
+#ifdef _WIN32
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+#endif
+}
+
+/* 本节之外不得直接调用 stdout、stderr、malloc、realloc、free、exit、abort、rand、srand、time。 */
+
 /* ===== 值模型 ===== */
 typedef struct yy_obj yy_obj;
 typedef struct yy_string yy_string;
@@ -228,37 +306,37 @@ static void yy_print_call_stack(void)
     int i;
     if (yy_call_depth == 0 && yy_call_overflow == 0)
         return;
-    fputs("调用栈：\n", stderr);
+    yy_platform_diag("%s", "调用栈：\n");
     if (yy_call_overflow > 0)
-        fputs("  …（调用层数过深，已省略）\n", stderr);
+        yy_platform_diag("%s", "  …（调用层数过深，已省略）\n");
     for (i = yy_call_depth - 1; i >= 0; i--)
-        fprintf(stderr, "  在 %s 中\n", yy_call_stack[i].name);
+        yy_platform_diag("  在 %s 中\n", yy_call_stack[i].name);
 }
 
 static void yy_print_error_prefix(const char *code)
 {
     if (yy_file[0] != '\0' && yy_line > 0)
-        fprintf(stderr, "运行错误[%s]（%s：第 %d 行第 %d 列）：",
+        yy_platform_diag("运行错误[%s]（%s：第 %d 行第 %d 列）：",
             code, yy_file, yy_line, yy_column);
     else if (yy_file[0] != '\0')
-        fprintf(stderr, "运行错误[%s]（%s）：", code, yy_file);
+        yy_platform_diag("运行错误[%s]（%s）：", code, yy_file);
     else if (yy_line > 0)
-        fprintf(stderr, "运行错误[%s]（第 %d 行第 %d 列）：", code, yy_line, yy_column);
+        yy_platform_diag("运行错误[%s]（第 %d 行第 %d 列）：", code, yy_line, yy_column);
     else
-        fprintf(stderr, "运行错误[%s]：", code);
+        yy_platform_diag("运行错误[%s]：", code);
 }
 
 static void yy_error_code(const char *code, const char *fmt, ...)
 {
     va_list ap;
-    fflush(stdout);
+    yy_platform_flush_stdout();
     yy_print_error_prefix(code);
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    yy_platform_diag_va(fmt, ap);
     va_end(ap);
-    fputc('\n', stderr);
+    yy_platform_write_stderr("\n", 1);
     yy_print_call_stack();
-    exit(2);
+    yy_platform_exit(2);
 }
 
 #define yy_error(...) yy_error_code("R0001", __VA_ARGS__)
@@ -271,11 +349,11 @@ static void yy_error_code(const char *code, const char *fmt, ...)
 
 static void yy_alloc_fail(void)
 {
-    fflush(stdout);
+    yy_platform_flush_stdout();
     yy_print_error_prefix("R9001");
-    fputs("内存不足。\n", stderr);
+    yy_platform_diag("%s", "内存不足。\n");
     yy_print_call_stack();
-    exit(3);
+    yy_platform_exit(3);
 }
 
 /* ===== 对象内存池 =====
@@ -310,8 +388,8 @@ static yy_pool_chunk *yy_pool_chunks = NULL;
 
 static char *yy_pool_chunk_new(void)
 {
-    yy_pool_chunk *节点 = malloc(sizeof *节点);
-    char *mem = malloc(YY_POOL_CHUNK);
+    yy_pool_chunk *节点 = yy_platform_alloc(sizeof *节点);
+    char *mem = yy_platform_alloc(YY_POOL_CHUNK);
     if (!节点 || !mem)
         yy_alloc_fail();
     节点->mem = mem;
@@ -340,7 +418,7 @@ static void *yy_pool_cut(size_t 类)
 static void *yy_alloc(size_t n)
 {
 #ifdef __SANITIZE_ADDRESS__
-    void *p = malloc(n ? n : 1);
+    void *p = yy_platform_alloc(n ? n : 1);
     if (!p)
         yy_alloc_fail();
     return p;
@@ -374,7 +452,7 @@ static void *yy_alloc(size_t n)
             链 = (void **)*链;
         }
         {
-            yy_block_header *头 = malloc(YY_POOL_UNIT + n);
+            yy_block_header *头 = yy_platform_alloc(YY_POOL_UNIT + n);
             if (!头)
                 yy_alloc_fail();
             头->类 = YY_POOL_LARGE;
@@ -388,7 +466,7 @@ static void *yy_alloc(size_t n)
 static void yy_mem_free(void *p)
 {
 #ifdef __SANITIZE_ADDRESS__
-    free(p);
+    yy_platform_free(p);
 #else
     yy_block_header *头;
     size_t 类;
@@ -400,7 +478,7 @@ static void yy_mem_free(void *p)
     {
         if (yy_pool_large_bytes + 头->容量 > YY_POOL_LARGE_CACHE)
         {
-            free(头);
+            yy_platform_free(头);
             return;
         }
         *(void **)p = yy_pool_large;
@@ -416,7 +494,7 @@ static void yy_mem_free(void *p)
 static void *yy_mem_realloc(void *p, size_t n)
 {
 #ifdef __SANITIZE_ADDRESS__
-    void *q = realloc(p, n ? n : 1);
+    void *q = yy_platform_realloc(p, n ? n : 1);
     if (!q)
         yy_alloc_fail();
     return q;
@@ -437,7 +515,7 @@ static void *yy_mem_realloc(void *p, size_t n)
     /* 增长换下的旧大块直接归还系统堆，不进入缓存，避免历史容量层层堆积；
      * 收集器释放的对象大块才进缓存重复使用。 */
     if (头->类 == YY_POOL_LARGE)
-        free(头);
+        yy_platform_free(头);
     else
         yy_mem_free(p);
     return q;
@@ -451,14 +529,14 @@ static void yy_pool_release(void)
     {
         yy_pool_chunk *节点 = yy_pool_chunks;
         yy_pool_chunks = 节点->next;
-        free(节点->mem);
-        free(节点);
+        yy_platform_free(节点->mem);
+        yy_platform_free(节点);
     }
     while (yy_pool_large)
     {
         void *p = yy_pool_large;
         yy_pool_large = *(void **)p;
-        free((char *)p - YY_POOL_UNIT);
+        yy_platform_free((char *)p - YY_POOL_UNIT);
     }
     yy_pool_large_bytes = 0;
     memset(yy_pool_free_list, 0, sizeof yy_pool_free_list);
@@ -684,7 +762,7 @@ static void yy_root_add(yy_obj *o)
     if (yy_root_count == yy_root_cap)
     {
         size_t next = yy_root_cap ? yy_root_cap * 2 : 64;
-        yy_obj **grown = realloc(yy_roots, sizeof(*grown) * next);
+        yy_obj **grown = yy_platform_realloc(yy_roots, sizeof(*grown) * next);
         if (!grown)
             yy_alloc_fail();
         yy_roots = grown;
@@ -810,8 +888,8 @@ static void yy_free_object(yy_obj *o)
         yy_mem_free(a);
         return;
     }
-    fprintf(stderr, "内部错误：未知的堆对象种类 %d。\n", o->kind);
-    abort();
+    yy_platform_diag("内部错误：未知的堆对象种类 %d。\n", o->kind);
+    yy_platform_abort();
 }
 
 static void yy_release_child(yy_value child, void *context)
@@ -826,7 +904,7 @@ static void yy_obj_stack_push(yy_obj ***stack, size_t *len, size_t *cap, yy_obj 
     if (*len == *cap)
     {
         size_t next = *cap ? *cap * 2 : 64;
-        yy_obj **grown = realloc(*stack, sizeof(*grown) * next);
+        yy_obj **grown = yy_platform_realloc(*stack, sizeof(*grown) * next);
         if (!grown)
             yy_alloc_fail();
         *stack = grown;
@@ -841,7 +919,7 @@ static void yy_obj_stack_release(yy_obj ***stack, size_t *len, size_t *cap)
 {
     if (*cap <= YY_OBJ_STACK_KEEP)
         return;
-    free(*stack);
+    yy_platform_free(*stack);
     *stack = NULL;
     *len = 0;
     *cap = 0;
@@ -947,7 +1025,7 @@ static void yy_mark_stack_push(yy_obj *o, int index)
     yy_mark_block *块 = yy_mark_top;
     if (!块 || 块->used == YY_MARK_BLOCK)
     {
-        块 = malloc(sizeof(*块));
+        块 = yy_platform_alloc(sizeof(*块));
         if (!块)
             yy_alloc_fail();
         块->prev = yy_mark_top;
@@ -968,7 +1046,7 @@ static yy_mark_item yy_mark_stack_pop(void)
     if (块->used == 0 && 块->prev)
     {
         yy_mark_top = 块->prev;
-        free(块);
+        yy_platform_free(块);
     }
     return 项;
 }
@@ -979,7 +1057,7 @@ static void yy_mark_stack_release(void)
     {
         yy_mark_block *块 = yy_mark_top;
         yy_mark_top = 块->prev;
-        free(块);
+        yy_platform_free(块);
     }
     yy_mark_len = 0;
 }
@@ -1119,36 +1197,36 @@ static void yy_verify_internal(void)
             根数++;
         if (o->gc_gray)
         {
-            fprintf(stderr, "内部错误：收集开始前存在未扫描的灰色对象。\n");
-            abort();
+            yy_platform_diag("%s", "内部错误：收集开始前存在未扫描的灰色对象。\n");
+            yy_platform_abort();
         }
         if (o->root_index >= 0 &&
             (o->root_index >= (int)yy_root_count || yy_roots[o->root_index] != o))
         {
-            fprintf(stderr, "内部错误：根表下标 %d 不指向自身。\n", o->root_index);
-            abort();
+            yy_platform_diag("内部错误：根表下标 %d 不指向自身。\n", o->root_index);
+            yy_platform_abort();
         }
     }
     if (根数 != (long)yy_root_count)
     {
-        fprintf(stderr, "内部错误：根表有 %ld 项，外部引用为正的对象有 %ld 个。\n",
+        yy_platform_diag("内部错误：根表有 %ld 项，外部引用为正的对象有 %ld 个。\n",
                 (long)yy_root_count, 根数);
-        abort();
+        yy_platform_abort();
     }
     for (i = 0; i < yy_root_count; i++)
     {
         if (!(yy_roots[i]->rc > yy_roots[i]->gc_internal))
         {
-            fprintf(stderr, "内部错误：根表第 %ld 项没有外部引用。\n", (long)i);
-            abort();
+            yy_platform_diag("内部错误：根表第 %ld 项没有外部引用。\n", (long)i);
+            yy_platform_abort();
         }
     }
     for (o = yy_gc_objects; o; o = o->next_all)
         yy_trace_children(o, yy_count_edge, &actual);
     if (recorded != actual)
     {
-        fprintf(stderr, "内部错误：内部引用计数为 %ld，实际内部边为 %ld。\n", recorded, actual);
-        abort();
+        yy_platform_diag("内部错误：内部引用计数为 %ld，实际内部边为 %ld。\n", recorded, actual);
+        yy_platform_abort();
     }
 }
 #endif
@@ -1267,7 +1345,7 @@ void yy_scope_bind(yy_value *slot)
     if (yy_scope_count == yy_scope_cap)
     {
         yy_scope_cap = yy_scope_cap ? yy_scope_cap * 2 : 64;
-        yy_scope_slots = realloc(yy_scope_slots, sizeof(*yy_scope_slots) * yy_scope_cap);
+        yy_scope_slots = yy_platform_realloc(yy_scope_slots, sizeof(*yy_scope_slots) * yy_scope_cap);
         if (!yy_scope_slots)
             yy_alloc_fail();
     }
@@ -1291,7 +1369,7 @@ void yy_register_global(yy_value *slot)
     if (yy_global_count == yy_global_cap)
     {
         yy_global_cap = yy_global_cap ? yy_global_cap * 2 : 16;
-        yy_globals = realloc(yy_globals, sizeof(*yy_globals) * yy_global_cap);
+        yy_globals = yy_platform_realloc(yy_globals, sizeof(*yy_globals) * yy_global_cap);
         if (!yy_globals)
             yy_alloc_fail();
     }
@@ -1314,7 +1392,7 @@ static void yy_buf_put(yy_buf *b, const char *s)
         size_t cap = b->cap ? b->cap : 64;
         while (cap < b->len + n + 1)
             cap *= 2;
-        b->data = realloc(b->data, cap);
+        b->data = yy_platform_realloc(b->data, cap);
         if (!b->data)
             yy_alloc_fail();
         b->cap = cap;
@@ -1379,7 +1457,7 @@ static yy_value yy_to_text(yy_value v)
             yy_buf_put(&文本, "：");
             yy_buf_put(&文本, v.enum_case ? v.enum_case : "");
             结果 = yy_text(文本.data);
-            free(文本.data);
+            yy_platform_free(文本.data);
             return 结果;
         }
         case YY_BIAO:
@@ -1435,7 +1513,7 @@ static yy_value yy_to_text(yy_value v)
                 }
             }
             v = yy_text(b.data);
-            free(b.data);
+            yy_platform_free(b.data);
             yy_text_depth--;
             return v;
         }
@@ -1591,13 +1669,14 @@ static void yy_text_append_text(yy_value *slot, yy_value rhs)
 void yy_print_value(yy_value v)
 {
     yy_value text = yy_to_text(v);
-    fputs(yy_text_data(text), stdout);
+    const char *数据 = yy_text_data(text);
+    yy_platform_write_stdout(数据, strlen(数据));
     yy_release(text);
 }
 
 void yy_print_newline(void)
 {
-    fputc('\n', stdout);
+    yy_platform_write_stdout("\n", 1);
 }
 
 int yy_truth(yy_value v)
@@ -2419,7 +2498,7 @@ static yy_value yy_b_random(yy_value *a, int n)
 {
     yy_check_arity("随机数", n, 0, 0);
     (void)a;
-    return yy_num((double)rand() / ((double)RAND_MAX + 1.0));
+    return yy_num((double)yy_platform_random() / ((double)YY_PLATFORM_RANDOM_MAX + 1.0));
 }
 
 static yy_value yy_b_assert(yy_value *a, int n)
@@ -2478,11 +2557,8 @@ void yy_init(void)
     if (yy_inited)
         return;
     yy_inited = 1;
-#ifdef _WIN32
-    SetConsoleOutputCP(65001);
-    SetConsoleCP(65001);
-#endif
-    srand((unsigned)time(NULL));
+    yy_platform_init();
+    yy_platform_randomize();
 }
 
 /* 诊断接口：返回当前存活的堆对象数，供运行库测试与调试使用。 */
@@ -2515,16 +2591,16 @@ void yy_shutdown(void)
         if (yy_gc_object_count >= 前)
             break;
     }
-    free(yy_scope_slots);
+    yy_platform_free(yy_scope_slots);
     yy_scope_slots = NULL;
     yy_scope_count = 0;
     yy_scope_cap = 0;
-    free(yy_globals);
+    yy_platform_free(yy_globals);
     yy_globals = NULL;
     yy_global_count = 0;
     yy_global_cap = 0;
     yy_mark_stack_release();
-    free(yy_destroy_stack);
+    yy_platform_free(yy_destroy_stack);
     yy_destroy_stack = NULL;
     yy_destroy_len = 0;
     yy_destroy_cap = 0;
