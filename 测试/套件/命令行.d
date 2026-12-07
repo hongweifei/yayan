@@ -178,6 +178,56 @@ void 测试命令行()
         断言(false, "命令行：同一文件应恢复并收集多个语法诊断");
     }
 
+    const 函数语法源 = 写源("函数多语法诊断", `设函数甲：
+    设。
+    设。
+`);
+    const 函数语法JSON = 执行([雅言, "检查", 函数语法源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(函数语法JSON.输出);
+        断言(函数语法JSON.码 != 0 && 对象["diagnostics"].array.length == 2,
+             "命令行：函数体内应恢复并收集多个语法诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：函数体内应恢复并收集多个语法诊断");
+    }
+
+    const 函数后续源 = 写源("函数后续诊断", `设函数甲：
+    设。
+乙。
+`);
+    const 函数后续JSON = 执行([雅言, "检查", 函数后续源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(函数后续JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(函数后续JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[1]["line"].get!int == 3,
+             "命令行：函数体恢复后应继续分析顶层条目");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：函数体恢复后应继续分析顶层条目");
+    }
+
+    const 语句类型源 = 写源("语句多类型诊断", `输出一减“文”、二减“文”。` ~ "\n");
+    const 语句类型JSON = 执行([雅言, "检查", 语句类型源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(语句类型JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(语句类型JSON.码 != 0 && 诊断.length == 2 &&
+             诊断[0]["code"].get!string == "Y3001" &&
+             诊断[1]["code"].get!string == "Y3001",
+             "命令行：同一语句应收集多个类型诊断");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：同一语句应收集多个类型诊断");
+    }
+
     foreach (名; ["语法总览", "英文", "日文", "伪中国语"])
     {
         const 源 = buildPath(项目根, "示例", 名 ~ ".雅");

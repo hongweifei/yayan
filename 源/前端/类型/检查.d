@@ -46,6 +46,18 @@ class 类型检查器 : 节点访问者
         上下文.诊断 ~= e;
     }
 
+    /// 独立子表达式出错时返回任意类型，让同一语句中的其他子表达式继续检查。
+    private string 尝试推断(ref 节点 n)
+    {
+        try
+            return 推断(n);
+        catch (编译错误 e)
+        {
+            记录错误(e);
+            return 任意类型;
+        }
+    }
+
     void 检查(ref 节点 程序)
     {
         try
