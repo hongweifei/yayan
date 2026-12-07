@@ -44,6 +44,7 @@ struct yy_obj
     int gc_internal;
     unsigned gc_gen;
     int root_index;
+    unsigned char gc_gray;
     yy_obj *prev_all;
     yy_obj *next_all;
 };
@@ -99,9 +100,26 @@ static int yy_call_overflow = 0;
 static yy_obj *yy_gc_objects = NULL;
 /* 对象栈保留四千零九十六项的容量；更深的栈用完即整块释放。 */
 #define YY_OBJ_STACK_KEEP 4096
-static yy_obj **yy_mark_stack = NULL;
+
+/* 标记栈记录对象与已扫描到的位置，宽表的扫描可以跨片继续。
+ * 栈按固定大小的块串联，增长只追加新块，不会整块搬移已有内容。 */
+typedef struct
+{
+    yy_obj *obj;
+    int index;
+} yy_mark_item;
+
+#define YY_MARK_BLOCK 4096
+
+typedef struct yy_mark_block
+{
+    struct yy_mark_block *prev;
+    size_t used;
+    yy_mark_item items[YY_MARK_BLOCK];
+} yy_mark_block;
+
+static yy_mark_block *yy_mark_top = NULL;
 static size_t yy_mark_len = 0;
-static size_t yy_mark_cap = 0;
 static yy_obj **yy_destroy_stack = NULL;
 static size_t yy_destroy_len = 0;
 static size_t yy_destroy_cap = 0;
@@ -112,13 +130,37 @@ static size_t yy_scope_cap = 0;
 static yy_value **yy_globals = NULL;
 static size_t yy_global_count = 0;
 static size_t yy_global_cap = 0;
-static int yy_collecting = 0;
 static int yy_gc_pause = 0;
 static size_t yy_cycle_hints = 0;
 static unsigned yy_gc_generation = 0;
 static int yy_inited = 0;
 static long yy_gc_object_count = 0;
 static long yy_live_strings = 0;
+
+/* 收集分四个阶段推进，每个阶段都在释放路径上按固定预算切片，
+ * 单次进入运行库的工作量与堆大小无关。 */
+enum
+{
+    YY_GC_IDLE = 0,
+    YY_GC_ROOT,
+    YY_GC_MARK,
+    YY_GC_SWEEP,
+    YY_GC_FREE
+};
+
+#define YY_GC_ROOT_WORK 1024
+#define YY_GC_MARK_WORK 4096
+#define YY_GC_SWEEP_WORK 1024
+#define YY_GC_FREE_WORK 64
+#define YY_GC_TRACE_SLICE 256
+/* 强制走完一个阶段的预算，取足够大的正数，避免转成有符号数后变成负值。 */
+#define YY_GC_DRAIN ((size_t)1 << 40)
+
+static int yy_gc_phase = YY_GC_IDLE;
+static size_t yy_root_cursor = 0;
+static yy_obj *yy_sweep_cursor = NULL;
+static int yy_sweep_index = 0;
+static yy_obj *yy_gc_dead = NULL;
 
 /* 根表存放所有带外部引用的堆对象，收集从这张表出发，不再全堆扫描找根。 */
 static yy_obj **yy_roots = NULL;
@@ -127,6 +169,10 @@ static size_t yy_root_cap = 0;
 
 static yy_value yy_retain(yy_value v);
 static void yy_root_sync(yy_obj *o);
+static void yy_mark_push(yy_obj *o);
+static void yy_gc_shade(yy_obj *o);
+static void yy_gc_step(void);
+static void yy_gc_begin(void);
 static void yy_release(yy_value v);
 static void yy_destroy(yy_obj *o);
 static void yy_collect_cycles(void);
@@ -205,12 +251,192 @@ static void yy_alloc_fail(void)
     exit(3);
 }
 
+/* 对象内存池：不超过四 KiB 的分配按十六字节分级，从整块区里切分，释放只把块挂回本级空闲链，
+ * 不调用系统堆；更大的块走系统堆，释放后缓存复用。收集器的释放段因此不会触发系统堆归还页面的长尾停顿。
+ * 空闲链节点存放在块载荷首部，块头记录级别与容量。 */
+#define YY_POOL_UNIT 16
+#define YY_POOL_MAX 4096
+#define YY_POOL_CLASSES (YY_POOL_MAX / YY_POOL_UNIT)
+#define YY_POOL_CHUNK (256 * 1024)
+#define YY_POOL_LARGE_CACHE (256 * 1024 * 1024)
+#define YY_POOL_LARGE ((size_t)-1)
+
+typedef struct
+{
+    size_t 类;
+    size_t 容量;
+} yy_block_header;
+
+typedef struct yy_pool_chunk
+{
+    struct yy_pool_chunk *next;
+    char *mem;
+} yy_pool_chunk;
+
+static void *yy_pool_free_list[YY_POOL_CLASSES];
+static char *yy_pool_cursor[YY_POOL_CLASSES];
+static char *yy_pool_end[YY_POOL_CLASSES];
+static void *yy_pool_large = NULL;
+static size_t yy_pool_large_bytes = 0;
+static yy_pool_chunk *yy_pool_chunks = NULL;
+
+static char *yy_pool_chunk_new(void)
+{
+    yy_pool_chunk *节点 = malloc(sizeof *节点);
+    char *mem = malloc(YY_POOL_CHUNK);
+    if (!节点 || !mem)
+        yy_alloc_fail();
+    节点->mem = mem;
+    节点->next = yy_pool_chunks;
+    yy_pool_chunks = 节点;
+    return mem;
+}
+
+static void *yy_pool_cut(size_t 类)
+{
+    size_t 块 = YY_POOL_UNIT + (类 + 1) * YY_POOL_UNIT;
+    char *p;
+    if (!yy_pool_cursor[类] || (size_t)(yy_pool_end[类] - yy_pool_cursor[类]) < 块)
+    {
+        char *mem = yy_pool_chunk_new();
+        yy_pool_cursor[类] = mem;
+        yy_pool_end[类] = mem + YY_POOL_CHUNK;
+    }
+    p = yy_pool_cursor[类];
+    yy_pool_cursor[类] = p + 块;
+    ((yy_block_header *)p)->类 = 类;
+    ((yy_block_header *)p)->容量 = (类 + 1) * YY_POOL_UNIT;
+    return p + YY_POOL_UNIT;
+}
+
 static void *yy_alloc(size_t n)
 {
+#ifdef __SANITIZE_ADDRESS__
     void *p = malloc(n ? n : 1);
     if (!p)
         yy_alloc_fail();
     return p;
+#else
+    if (n == 0)
+        n = 1;
+    if (n <= YY_POOL_MAX)
+    {
+        size_t 类 = (n + YY_POOL_UNIT - 1) / YY_POOL_UNIT - 1;
+        void *p = yy_pool_free_list[类];
+        if (p)
+        {
+            yy_pool_free_list[类] = *(void **)p;
+            return p;
+        }
+        return yy_pool_cut(类);
+    }
+    else
+    {
+        void **链 = &yy_pool_large;
+        while (*链)
+        {
+            yy_block_header *头 = (yy_block_header *)((char *)*链 - YY_POOL_UNIT);
+            if (头->容量 >= n)
+            {
+                void *p = *链;
+                *链 = *(void **)p;
+                yy_pool_large_bytes -= 头->容量;
+                return p;
+            }
+            链 = (void **)*链;
+        }
+        {
+            yy_block_header *头 = malloc(YY_POOL_UNIT + n);
+            if (!头)
+                yy_alloc_fail();
+            头->类 = YY_POOL_LARGE;
+            头->容量 = n;
+            return (char *)头 + YY_POOL_UNIT;
+        }
+    }
+#endif
+}
+
+static void yy_mem_free(void *p)
+{
+#ifdef __SANITIZE_ADDRESS__
+    free(p);
+#else
+    yy_block_header *头;
+    size_t 类;
+    if (!p)
+        return;
+    头 = (yy_block_header *)((char *)p - YY_POOL_UNIT);
+    类 = 头->类;
+    if (类 == YY_POOL_LARGE)
+    {
+        if (yy_pool_large_bytes + 头->容量 > YY_POOL_LARGE_CACHE)
+        {
+            free(头);
+            return;
+        }
+        *(void **)p = yy_pool_large;
+        yy_pool_large = p;
+        yy_pool_large_bytes += 头->容量;
+        return;
+    }
+    *(void **)p = yy_pool_free_list[类];
+    yy_pool_free_list[类] = p;
+#endif
+}
+
+static void *yy_mem_realloc(void *p, size_t n)
+{
+#ifdef __SANITIZE_ADDRESS__
+    void *q = realloc(p, n ? n : 1);
+    if (!q)
+        yy_alloc_fail();
+    return q;
+#else
+    yy_block_header *头;
+    void *q;
+    size_t 容量;
+    if (!p)
+        return yy_alloc(n);
+    if (n == 0)
+        n = 1;
+    头 = (yy_block_header *)((char *)p - YY_POOL_UNIT);
+    容量 = 头->容量;
+    if (n <= 容量)
+        return p;
+    q = yy_alloc(n);
+    memcpy(q, p, 容量 < n ? 容量 : n);
+    /* 增长换下的旧大块直接归还系统堆，不进入缓存，避免历史容量层层堆积；
+     * 收集器释放的对象大块才进缓存重复使用。 */
+    if (头->类 == YY_POOL_LARGE)
+        free(头);
+    else
+        yy_mem_free(p);
+    return q;
+#endif
+}
+
+static void yy_pool_release(void)
+{
+#ifndef __SANITIZE_ADDRESS__
+    while (yy_pool_chunks)
+    {
+        yy_pool_chunk *节点 = yy_pool_chunks;
+        yy_pool_chunks = 节点->next;
+        free(节点->mem);
+        free(节点);
+    }
+    while (yy_pool_large)
+    {
+        void *p = yy_pool_large;
+        yy_pool_large = *(void **)p;
+        free((char *)p - YY_POOL_UNIT);
+    }
+    yy_pool_large_bytes = 0;
+    memset(yy_pool_free_list, 0, sizeof yy_pool_free_list);
+    memset(yy_pool_cursor, 0, sizeof yy_pool_cursor);
+    memset(yy_pool_end, 0, sizeof yy_pool_end);
+#endif
 }
 
 static void yy_error_code(const char *code, const char *fmt, ...)
@@ -413,7 +639,8 @@ static yy_value yy_retain(yy_value v)
     return v;
 }
 
-/* 表项引用同时登记内部边，收集器据此区分外部根与表内引用。 */
+/* 表项引用同时登记内部边，收集器据此区分外部根与表内引用。
+ * 标记期间新写入的表项立即着色：被搬动的白色对象不能漏标。 */
 static void yy_slot_retain(yy_value v)
 {
     yy_retain(v);
@@ -421,6 +648,7 @@ static void yy_slot_retain(yy_value v)
     {
         v.owner->gc_internal++;
         yy_root_sync(v.owner);
+        yy_gc_shade(v.owner);
     }
 }
 
@@ -468,9 +696,13 @@ static void yy_root_remove(yy_obj *o)
     yy_roots[位] = 末尾;
     末尾->root_index = 位;
     o->root_index = -1;
+    /* 根扫描进行中时，被搬到已扫描位置之前的根必须补标。 */
+    if (末尾 != o && yy_gc_phase == YY_GC_ROOT)
+        yy_gc_shade(末尾);
 }
 
-/* 引用计数与内部边数每次变化后调用，保证根表始终等于外部引用为正的对象集合。 */
+/* 引用计数与内部边数每次变化后调用，保证根表始终等于外部引用为正的对象集合。
+ * 标记期间变成根的对象同样要着色，否则它会在本轮被误判为垃圾。 */
 static void yy_root_sync(yy_obj *o)
 {
     int 是根;
@@ -481,6 +713,8 @@ static void yy_root_sync(yy_obj *o)
         yy_root_add(o);
     else if (!是根 && o->root_index >= 0)
         yy_root_remove(o);
+    if (是根)
+        yy_gc_shade(o);
 }
 
 static void yy_gc_register(yy_obj *o)
@@ -496,6 +730,11 @@ static void yy_gc_register(yy_obj *o)
 static void yy_gc_unregister(yy_obj *o)
 {
     yy_root_remove(o);
+    if (o == yy_sweep_cursor)
+    {
+        yy_sweep_cursor = o->next_all;
+        yy_sweep_index = 0;
+    }
     if (o->prev_all)
         o->prev_all->next_all = o->next_all;
     else
@@ -524,21 +763,41 @@ static void yy_trace_children(yy_obj *o, yy_child_fn visit, void *context)
     }
 }
 
+/* 从 start 开始最多处理 limit 个子值，返回下一个未处理位置，零表示处理完。
+ * 宽表的扫描由此可以分成多段，单段的工作量不随表长增长。 */
+static int yy_trace_from(yy_obj *o, int start, int limit, yy_child_fn visit, int *已处理)
+{
+    yy_array *a;
+    int i;
+    int 止;
+    *已处理 = 0;
+    if (!o || o->kind != YY_BIAO)
+        return 0;
+    a = (yy_array *)o;
+    止 = start + limit;
+    if (止 > a->len)
+        止 = a->len;
+    for (i = start; i < 止; i++)
+        visit(a->items[i], NULL);
+    *已处理 = 止 - start;
+    return 止 < a->len ? 止 : 0;
+}
+
 /* 释放对象本体，子值由调用方按各自语义处理。 */
 static void yy_free_object(yy_obj *o)
 {
     if (o->kind == YY_WEN)
     {
         yy_live_strings--;
-        free(o);
+        yy_mem_free(o);
         return;
     }
     if (o->kind == YY_BIAO)
     {
         yy_array *a = (yy_array *)o;
-        free(a->map_slots);
-        free(a->items);
-        free(a);
+        yy_mem_free(a->map_slots);
+        yy_mem_free(a->items);
+        yy_mem_free(a);
         return;
     }
     fprintf(stderr, "内部错误：未知的堆对象种类 %d。\n", o->kind);
@@ -551,7 +810,7 @@ static void yy_release_child(yy_value child, void *context)
     yy_slot_release(child);
 }
 
-/* 按需增长的对象栈，供标记与销毁使用，避免深链递归消耗调用栈。 */
+/* 按需增长的对象栈，供销毁使用，避免深链递归消耗调用栈。 */
 static void yy_obj_stack_push(yy_obj ***stack, size_t *len, size_t *cap, yy_obj *o)
 {
     if (*len == *cap)
@@ -622,19 +881,27 @@ static void yy_release(yy_value v)
     {
         o->rc--;
         yy_root_sync(o);
-        if (yy_traceable(o->kind) && !yy_collecting && yy_gc_pause == 0)
+        if (yy_traceable(o->kind) && yy_gc_pause == 0 && !yy_destroying)
         {
-            yy_cycle_hints++;
-            if (yy_cycle_hints >= yy_gc_hint_limit())
+            if (yy_gc_phase == YY_GC_IDLE)
             {
-                yy_cycle_hints = 0;
-                yy_collect_cycles();
+                yy_cycle_hints++;
+                if (yy_cycle_hints >= yy_gc_hint_limit())
+                {
+                    yy_cycle_hints = 0;
+                    yy_gc_begin();
+                }
             }
+            if (yy_gc_phase != YY_GC_IDLE)
+                yy_gc_step();
         }
         return;
     }
     o->rc = 0;
     yy_root_sync(o);
+    /* 标记栈可能仍持有这个对象，把它留到本轮清扫统一处理。 */
+    if ((yy_gc_phase == YY_GC_ROOT || yy_gc_phase == YY_GC_MARK) && yy_traceable(o->kind))
+        return;
     yy_destroy(o);
 }
 
@@ -704,10 +971,64 @@ void yy_register_global(yy_value *slot)
     yy_globals[yy_global_count++] = slot;
 }
 
+static void yy_mark_stack_push(yy_obj *o, int index)
+{
+    yy_mark_block *块 = yy_mark_top;
+    if (!块 || 块->used == YY_MARK_BLOCK)
+    {
+        块 = malloc(sizeof(*块));
+        if (!块)
+            yy_alloc_fail();
+        块->prev = yy_mark_top;
+        块->used = 0;
+        yy_mark_top = 块;
+    }
+    块->items[块->used].obj = o;
+    块->items[块->used].index = index;
+    块->used++;
+    yy_mark_len++;
+}
+
+static yy_mark_item yy_mark_stack_pop(void)
+{
+    yy_mark_block *块 = yy_mark_top;
+    yy_mark_item 项 = 块->items[--块->used];
+    yy_mark_len--;
+    if (块->used == 0 && 块->prev)
+    {
+        yy_mark_top = 块->prev;
+        free(块);
+    }
+    return 项;
+}
+
+static void yy_mark_stack_release(void)
+{
+    while (yy_mark_top)
+    {
+        yy_mark_block *块 = yy_mark_top;
+        yy_mark_top = 块->prev;
+        free(块);
+    }
+    yy_mark_len = 0;
+}
+
 static void yy_mark_push(yy_obj *o)
 {
     o->gc_gen = yy_gc_generation;
-    yy_obj_stack_push(&yy_mark_stack, &yy_mark_len, &yy_mark_cap, o);
+    o->gc_gray = 1;
+    yy_mark_stack_push(o, 0);
+}
+
+/* 标记期间把白色对象着色。根变化与表项写入都走这里，
+ * 保证标记开始之后仍然可达的对象不会漏标。 */
+static void yy_gc_shade(yy_obj *o)
+{
+    if (yy_gc_phase != YY_GC_ROOT && yy_gc_phase != YY_GC_MARK)
+        return;
+    if (o->gc_gen == yy_gc_generation)
+        return;
+    yy_mark_push(o);
 }
 
 static void yy_mark_root(yy_obj *o)
@@ -724,20 +1045,65 @@ static void yy_mark_child(yy_value child, void *context)
     if (child.kind != YY_BIAO || !child.owner)
         return;
     o = child.owner;
-    if (o->gc_gen == yy_gc_generation)
-        return;
-    yy_mark_push(o);
+    yy_mark_root(o);
 }
 
-/* 标记把待访问对象压入对象栈按层展开，环再深也不消耗调用栈。 */
-static void yy_mark_drain(void)
+/* 根扫描单独成段：根表很大时同样按预算分片，不把全部根一次性压入标记栈。 */
+static void yy_root_slice(size_t 预算)
 {
-    while (yy_mark_len > 0)
+    while (yy_root_cursor < yy_root_count && 预算 > 0)
     {
-        yy_obj *o = yy_mark_stack[--yy_mark_len];
-        yy_trace_children(o, yy_mark_child, NULL);
+        yy_mark_root(yy_roots[yy_root_cursor]);
+        yy_root_cursor++;
+        预算--;
     }
-    yy_obj_stack_release(&yy_mark_stack, &yy_mark_len, &yy_mark_cap);
+    if (yy_root_cursor >= yy_root_count)
+        yy_gc_phase = YY_GC_MARK;
+}
+
+/* 标记把待扫描对象压入标记栈按层展开，环再深也不消耗调用栈；
+ * 宽表按子值分段扫描，每次只处理固定预算，剩余的留到下一次释放路径上继续。 */
+static void yy_mark_slice(size_t 预算)
+{
+    long long 剩 = (long long)预算;
+    while (yy_mark_len > 0 && 剩 > 0)
+    {
+        yy_mark_item 项 = yy_mark_stack_pop();
+        int 已处理 = 0;
+        int 下一;
+        项.obj->gc_gray = 0;
+        下一 = yy_trace_from(项.obj, 项.index, YY_GC_TRACE_SLICE, yy_mark_child, &已处理);
+        剩 -= 已处理 > 0 ? 已处理 : 1;
+        if (下一)
+        {
+            项.obj->gc_gray = 1;
+            yy_mark_stack_push(项.obj, 下一);
+        }
+    }
+    if (yy_mark_len == 0)
+    {
+        yy_mark_stack_release();
+        yy_gc_phase = YY_GC_SWEEP;
+        yy_sweep_cursor = yy_gc_objects;
+        yy_sweep_index = 0;
+    }
+}
+
+/* 字符串不参与环，只按引用计数回收；清扫段把计数归零的字符串挂入待释放链，
+ * 堆释放统一留到释放段，清扫步的工作量因此保持稳定。 */
+static void yy_sweep_string(yy_value child)
+{
+    yy_obj *target = child.owner;
+    if (!target)
+        return;
+    if (target->rc > 1)
+    {
+        target->rc--;
+        return;
+    }
+    target->rc = 0;
+    target->next_all = yy_gc_dead;
+    yy_gc_dead = target;
 }
 
 static void yy_sweep_child(yy_value child, void *context)
@@ -746,7 +1112,7 @@ static void yy_sweep_child(yy_value child, void *context)
     (void)context;
     if (child.kind != YY_BIAO || !child.owner)
     {
-        yy_release(child);
+        yy_sweep_string(child);
         return;
     }
     target = child.owner;
@@ -780,6 +1146,11 @@ static void yy_verify_internal(void)
         recorded += o->gc_internal;
         if (o->rc > o->gc_internal)
             根数++;
+        if (o->gc_gray)
+        {
+            fprintf(stderr, "内部错误：收集开始前存在未扫描的灰色对象。\n");
+            abort();
+        }
         if (o->root_index >= 0 &&
             (o->root_index >= (int)yy_root_count || yy_roots[o->root_index] != o))
         {
@@ -811,57 +1182,107 @@ static void yy_verify_internal(void)
 }
 #endif
 
-/* 收集器用代数标记代替清零：每轮换一个新的标记值，内部边计数在写入时增量维护，
- * 收集只做根标记与清扫。所有堆类型共用同一套子值遍历。 */
-static void yy_collect_cycles(void)
+/* 清扫分两段推进：先沿存活链逐段摘除白色对象并处理它们的出边，
+ * 再逐段释放。扫描期间不释放任何表，处理出边时目标对象的代数仍然有效。
+ * 宽表同样按子值分段；若游标对象被普通释放摘除，注销路径会先把游标接到下一个对象。 */
+static void yy_sweep_slice(size_t 预算)
 {
-    yy_obj *o;
-    yy_obj *next;
-    yy_obj *dead = NULL;
-    size_t 根;
+    long long 剩 = (long long)预算;
+    while (yy_sweep_cursor && 剩 > 0)
+    {
+        yy_obj *o = yy_sweep_cursor;
+        int 已处理 = 0;
+        int 下一;
+        if (o->gc_gen == yy_gc_generation)
+        {
+            yy_sweep_cursor = o->next_all;
+            yy_sweep_index = 0;
+            剩--;
+            continue;
+        }
+        下一 = yy_trace_from(o, yy_sweep_index, YY_GC_TRACE_SLICE, yy_sweep_child, &已处理);
+        剩 -= 已处理 > 0 ? 已处理 : 1;
+        if (下一)
+        {
+            yy_sweep_index = 下一;
+            continue;
+        }
+        yy_sweep_cursor = o->next_all;
+        yy_sweep_index = 0;
+        yy_gc_unregister(o);
+        o->next_all = yy_gc_dead;
+        yy_gc_dead = o;
+    }
+    if (!yy_sweep_cursor)
+        yy_gc_phase = YY_GC_FREE;
+}
 
-    if (yy_collecting || yy_gc_pause != 0 || !yy_gc_objects)
-        return;
-    yy_collecting = 1;
+static void yy_free_slice(size_t 预算)
+{
+    while (yy_gc_dead && 预算 > 0)
+    {
+        yy_obj *o = yy_gc_dead;
+        yy_gc_dead = o->next_all;
+        yy_free_object(o);
+        预算--;
+    }
+    if (!yy_gc_dead)
+        yy_gc_phase = YY_GC_IDLE;
+}
 
+static void yy_gc_step(void)
+{
+    if (yy_gc_phase == YY_GC_ROOT)
+        yy_root_slice(YY_GC_ROOT_WORK);
+    else if (yy_gc_phase == YY_GC_MARK)
+        yy_mark_slice(YY_GC_MARK_WORK);
+    else if (yy_gc_phase == YY_GC_SWEEP)
+        yy_sweep_slice(YY_GC_SWEEP_WORK);
+    else if (yy_gc_phase == YY_GC_FREE)
+        yy_free_slice(YY_GC_FREE_WORK);
+}
+
+/* 收集器用代数标记代替清零：每轮换一个新的标记值，内部边计数在写入时增量维护，
+ * 所有堆类型共用同一套子值遍历。标记从根表出发，分片推进到清扫与释放。 */
+static void yy_gc_begin(void)
+{
     yy_gc_generation++;
     if (yy_gc_generation == 0)
     {
+        yy_obj *o;
         for (o = yy_gc_objects; o; o = o->next_all)
+        {
             o->gc_gen = 0;
+            o->gc_gray = 0;
+        }
         yy_gc_generation = 1;
     }
 #ifndef YY_NDEBUG
     yy_verify_internal();
 #endif
-    for (根 = 0; 根 < yy_root_count; 根++)
-        yy_mark_root(yy_roots[根]);
-    yy_mark_drain();
+    yy_root_cursor = 0;
+    yy_gc_phase = YY_GC_ROOT;
+}
 
-    /* 清扫分两步：先摘除全部不可达对象并处理指向可达对象的边，再统一释放。
-     * 不可达对象之间互相引用，边处理会查看目标对象的代数；
-     * 若边处理时顺手释放，后处理的对象就可能读到已经释放的邻居。 */
-    o = yy_gc_objects;
-    while (o)
+/* 强制完成一轮收集：程序退出与自检路径使用，正常执行走分片。 */
+static void yy_collect_cycles(void)
+{
+    if (yy_gc_pause != 0 || yy_destroying)
+        return;
+    if (yy_gc_phase == YY_GC_IDLE)
     {
-        next = o->next_all;
-        if (o->gc_gen != yy_gc_generation)
-        {
-            yy_trace_children(o, yy_sweep_child, NULL);
-            yy_gc_unregister(o);
-            o->next_all = dead;
-            dead = o;
-        }
-        o = next;
+        if (!yy_gc_objects)
+            return;
+        yy_gc_begin();
     }
-    while (dead)
-    {
-        yy_obj *freed = dead;
-        dead = dead->next_all;
-        yy_free_object(freed);
-    }
-
-    yy_collecting = 0;
+    while (yy_gc_phase == YY_GC_ROOT)
+        yy_root_slice(YY_GC_DRAIN);
+    while (yy_gc_phase == YY_GC_MARK)
+        yy_mark_slice(YY_GC_DRAIN);
+    while (yy_gc_phase == YY_GC_SWEEP)
+        yy_sweep_slice(YY_GC_DRAIN);
+    while (yy_gc_phase == YY_GC_FREE)
+        yy_free_slice(YY_GC_DRAIN);
 }
 
 typedef struct
@@ -1053,7 +1474,7 @@ static yy_string *yy_text_reserve(yy_value *slot, size_t 需要)
                 yy_alloc_fail();
             cap *= 2;
         }
-        p = realloc(p, sizeof *p + cap + 1);
+        p = yy_mem_realloc(p, sizeof *p + cap + 1);
         if (!p)
             yy_alloc_fail();
         p->cap = cap;
@@ -1480,7 +1901,8 @@ yy_value yy_arr_new(void)
     a->h.rc = 1;
     a->h.kind = YY_BIAO;
     a->h.gc_internal = 0;
-    a->h.gc_gen = 0;
+    a->h.gc_gen = yy_gc_generation;
+    a->h.gc_gray = 0;
     a->h.root_index = -1;
     yy_gc_register(&a->h);
     yy_root_sync(&a->h);
@@ -1521,7 +1943,7 @@ void yy_arr_push(yy_value arr, yy_value item)
     if (a->len == a->cap)
     {
         a->cap = a->cap ? a->cap * 2 : 8;
-        a->items = realloc(a->items, sizeof(yy_value) * a->cap);
+        a->items = yy_mem_realloc(a->items, sizeof(yy_value) * a->cap);
         if (!a->items)
             yy_alloc_fail();
     }
@@ -1633,7 +2055,7 @@ static void yy_map_index_rebuild(yy_array *a)
             yy_alloc_fail();
         cap *= 2;
     }
-    free(a->map_slots);
+    yy_mem_free(a->map_slots);
     a->map_slots = yy_alloc(sizeof(int) * (size_t)cap);
     a->map_cap = cap;
     for (i = 0; i < cap; i++)
@@ -2095,7 +2517,14 @@ void yy_shutdown(void)
         *yy_globals[i] = yy_nil();
     }
     yy_scope_release(0);
-    yy_collect_cycles();
+    /* 分片收集会延后销毁标记期间计数归零的对象，退出时反复收集直到清空。 */
+    while (yy_gc_object_count > 0)
+    {
+        long 前 = yy_gc_object_count;
+        yy_collect_cycles();
+        if (yy_gc_object_count >= 前)
+            break;
+    }
     free(yy_scope_slots);
     yy_scope_slots = NULL;
     yy_scope_count = 0;
@@ -2104,12 +2533,10 @@ void yy_shutdown(void)
     yy_globals = NULL;
     yy_global_count = 0;
     yy_global_cap = 0;
-    free(yy_mark_stack);
-    yy_mark_stack = NULL;
-    yy_mark_len = 0;
-    yy_mark_cap = 0;
+    yy_mark_stack_release();
     free(yy_destroy_stack);
     yy_destroy_stack = NULL;
     yy_destroy_len = 0;
     yy_destroy_cap = 0;
+    yy_pool_release();
 }
