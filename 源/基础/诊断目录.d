@@ -10,7 +10,6 @@ string 诊断位置(string 语言, int 行, int 列)
     switch (语言)
     {
         case "中文":
-        case "伪中国语":
             return format("第 %d 行第 %d 列：", 行, 列);
         case "英文":
             return format("line %d, column %d: ", 行, 列);
@@ -30,8 +29,6 @@ string 诊断说明(string 中文, string 语言)
         return 英文诊断(中文);
     if (语言 == "日文")
         return 日文诊断(中文);
-    if (语言 == "伪中国语")
-        return 伪中国诊断(中文);
     return 中文;
 }
 
@@ -78,8 +75,6 @@ private string 英文诊断原文(string 说明)
         case "関数定義只能位于顶层。": return "A function definition can only appear at top level.";
         case "導入只能位于顶层。": return "An import can only appear at top level.";
         case "英文函数应写成“function 名称（参数）：”。": return "An English function must be written “function name(parameters):”.";
-        case "伪中国语分支缺少收组标点。": return "A pseudo-Chinese branch is missing its closing punctuation.";
-        case "伪中国语分支应以句号收束。": return "A pseudo-Chinese branch must end with a period.";
         case "日文语句缺少助词或句末标点。": return "The Japanese statement is missing a particle or final punctuation.";
         case "日文声明的左侧应为名称。": return "The left side of a Japanese declaration must be a name.";
         case "日文声明缺少初值或类型。": return "A Japanese declaration needs an initial value or a type.";
@@ -216,20 +211,5 @@ private string 日文诊断(string 说明)
         return "名前「" ~ m[1] ~ "」が同じスコープで重複して宣言されています。";
     if (auto m = 说明.matchFirst(r"^类型不匹配：变量“(.+)”声明为“(.+)”，却得到“(.+)”。$"))
         return "型の不一致：変数「" ~ m[1] ~ "」は「" ~ m[2] ~ "」として宣言されていますが、「" ~ m[3] ~ "」を受け取りました。";
-    return 说明;
-}
-
-private string 伪中国诊断(string 说明)
-{
-    if (auto m = 说明.matchFirst(r"^未定义的名称“(.+)”。$"))
-        return "未定義之名「" ~ m[1] ~ "」。";
-    if (auto m = 说明.matchFirst(r"^没有名为“(.+)”的函数。$"))
-        return "無名為「" ~ m[1] ~ "」之函數。";
-    if (auto m = 说明.matchFirst(r"^找不到模块《(.+)》。$"))
-        return "找不到模組《" ~ m[1] ~ "》。";
-    if (auto m = 说明.matchFirst(r"^名称“(.+)”在同一作用域内重复声明。$"))
-        return "名稱「" ~ m[1] ~ "」在同一作用域內重複宣告。";
-    if (auto m = 说明.matchFirst(r"^类型不匹配：变量“(.+)”声明为“(.+)”，却得到“(.+)”。$"))
-        return "類型不符：變數「" ~ m[1] ~ "」宣告為「" ~ m[2] ~ "」，卻得到「" ~ m[3] ~ "」。";
     return 说明;
 }

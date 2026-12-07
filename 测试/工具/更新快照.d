@@ -21,7 +21,7 @@ void main()
         throw new Exception("请先运行 dub build --build=release");
     }
 
-    foreach (名; ["语法总览", "英文", "日文", "伪中国语"])
+    foreach (名; ["语法总览", "英文", "日文"])
     {
         const 源 = buildPath(根, "示例", 名 ~ ".雅");
         const 快照 = buildPath(根, "测试", "一致性", "快照", 名 ~ ".json");
