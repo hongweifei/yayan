@@ -50,6 +50,8 @@ struct yy_obj
 struct yy_string
 {
     yy_obj h;
+    size_t cap;
+    size_t len;
     char data[];
 };
 
@@ -337,9 +339,8 @@ yy_value yy_text_static(const char *s)
     return v;
 }
 
-yy_value yy_text(const char *s)
+static yy_value yy_text_new(size_t n)
 {
-    size_t n = s ? strlen(s) : 0;
     yy_string *p = yy_alloc(sizeof *p + n + 1);
     yy_value v = yy_nil();
     p->h.rc = 1;
@@ -348,12 +349,22 @@ yy_value yy_text(const char *s)
     p->h.gc_mark = 0;
     p->h.prev_all = NULL;
     p->h.next_all = NULL;
-    memcpy(p->data, s ? s : "", n);
-    p->data[n] = '\0';
+    p->cap = n;
+    p->len = n;
     v.kind = YY_WEN;
     v.text = p->data;
     v.owner = &p->h;
     yy_live_strings++;
+    return v;
+}
+
+yy_value yy_text(const char *s)
+{
+    size_t n = s ? strlen(s) : 0;
+    yy_value v = yy_text_new(n);
+    yy_string *p = (yy_string *)v.owner;
+    memcpy(p->data, s ? s : "", n);
+    p->data[n] = '\0';
     return v;
 }
 
@@ -716,13 +727,82 @@ static yy_value yy_to_text(yy_value v)
 
 static yy_value yy_text_concat(yy_value a, yy_value b)
 {
-    yy_buf buf = {0};
-    yy_value r;
-    yy_buf_put(&buf, yy_text_data(a));
-    yy_buf_put(&buf, yy_text_data(b));
-    r = yy_text(buf.data);
-    free(buf.data);
-    return r;
+    const char *左 = yy_text_data(a);
+    const char *右 = yy_text_data(b);
+    size_t 左长 = strlen(左);
+    size_t 右长 = strlen(右);
+    yy_value v;
+    yy_string *p;
+    if (左长 > (size_t)-1 - 右长 - 1)
+        yy_alloc_fail();
+    v = yy_text_new(左长 + 右长);
+    p = (yy_string *)v.owner;
+    memcpy(p->data, 左, 左长);
+    memcpy(p->data + 左长, 右, 右长);
+    p->data[左长 + 右长] = '\0';
+    return v;
+}
+
+/* 自赋值累加：目标字符串独占时原地追加，避免每轮复制整个前缀。 */
+static void yy_text_append(yy_value *slot, yy_value rhs)
+{
+    if (slot->kind == YY_WEN && slot->owner && slot->owner->kind == YY_WEN &&
+        slot->owner->rc == 1 &&
+        (rhs.kind == YY_WEN || rhs.kind == YY_SHU || rhs.kind == YY_ZHENG ||
+         rhs.kind == YY_ZIJIE || rhs.kind == YY_BIAO || rhs.kind == YY_MEI))
+    {
+        yy_string *p = (yy_string *)slot->owner;
+        yy_value 文本 = rhs;
+        int 转换 = rhs.kind != YY_WEN;
+        const char *右;
+        size_t 左长 = p->len;
+        size_t 右长;
+        int 自身;
+        if (转换)
+            文本 = yy_to_text(rhs);
+        右 = yy_text_data(文本);
+        右长 = strlen(右);
+        自身 = 文本.owner == slot->owner;
+        if (自身)
+            右长 = 左长;
+        if (左长 > (size_t)-1 - 右长 - 1)
+            yy_alloc_fail();
+        if (p->cap < 左长 + 右长)
+        {
+            size_t cap = p->cap ? p->cap : 16;
+            while (cap < 左长 + 右长)
+            {
+                if (cap > (size_t)-1 / 2)
+                    yy_alloc_fail();
+                cap *= 2;
+            }
+            p = realloc(p, sizeof *p + cap + 1);
+            if (!p)
+                yy_alloc_fail();
+            p->cap = cap;
+            slot->owner = &p->h;
+        }
+        if (自身)
+        {
+            右 = p->data;
+            memmove(p->data + 左长, 右, 左长 + 1);
+        }
+        else
+        {
+            memcpy(p->data + 左长, 右, 右长 + 1);
+        }
+        p->len = 左长 + 右长;
+        slot->text = p->data;
+        if (转换)
+            yy_release(文本);
+        return;
+    }
+
+    {
+        yy_value 结果 = yy_add(*slot, rhs);
+        yy_assign(slot, 结果);
+        yy_release(结果);
+    }
 }
 
 void yy_print_value(yy_value v)
