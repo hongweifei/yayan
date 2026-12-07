@@ -185,8 +185,37 @@ class C语句生成器 : C表达式生成器
             return false;
         if (二元.子[0].类型 != 文类型)
             return false;
-        auto 类 = 二元.子[1].类;
-        return 类 == 节点类.字面文 || 类 == 节点类.字面数 || 类 == 节点类.名称;
+        return 可原地追加右值(二元.子[1]);
+    }
+
+    /// 判断右值是否无副作用，且可直接作为文本追加的来源。
+    bool 可原地追加右值(ref 节点 n)
+    {
+        switch (n.类)
+        {
+            case 节点类.字面文:
+            case 节点类.字面数:
+            case 节点类.名称:
+                return true;
+            case 节点类.调用:
+                if (n.名 != "文本" || n.子.length != 1)
+                    return false;
+                if (函数标识(n) in 函数名)
+                    return false;
+                switch (n.子[0].类)
+                {
+                    case 节点类.名称:
+                    case 节点类.字面文:
+                    case 节点类.字面数:
+                    case 节点类.字面真伪:
+                    case 节点类.字面空:
+                        return true;
+                    default:
+                        return false;
+                }
+            default:
+                return false;
+        }
     }
 
     void 访问输出(ref 节点 n)
