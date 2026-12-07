@@ -3,6 +3,8 @@ module 前端.语言.目录;
 import std.algorithm.searching : canFind;
 import std.array : join;
 
+import 基础.诊断 : 诊断错误;
+
 import 前端.语言.配置 : 语言配置;
 
 import 前端.语言.中文 : 中文配置;
@@ -38,5 +40,5 @@ private 语言入口[] 语言表 = [
     string[] 可用;
     foreach (入口; 语言表)
         可用 ~= 入口.标准名;
-    throw new Exception("未知的源码语言“" ~ 名 ~ "”。可用语言：" ~ 可用.join("、") ~ "。");
+    throw new 诊断错误("未知的源码语言“" ~ 名 ~ "”。可用语言：" ~ 可用.join("、") ~ "。", "Y4001");
 }

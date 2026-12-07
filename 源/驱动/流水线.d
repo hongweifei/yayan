@@ -8,7 +8,7 @@ import std.random : uniform;
 import std.stdio;
 
 import 后端.C.后端 : C后端;
-import 基础.诊断 : 编译错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
+import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
 import 前端.分析;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.命令行;
@@ -158,7 +158,7 @@ int 命令检查(string[] 参数)
             writeln("检查通过：" ~ o.源文件);
         return 0;
     }
-    catch (编译错误 e)
+    catch (诊断错误 e)
     {
         if (o.JSON)
         {
@@ -171,7 +171,7 @@ int 命令检查(string[] 参数)
     {
         if (o.JSON)
         {
-            writeln(检查失败JSON(o.源文件, e.msg));
+            writeln(检查失败JSON(o.源文件, e.msg, "Y0001"));
             return 1;
         }
         throw e;

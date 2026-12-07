@@ -82,6 +82,67 @@ void 测试命令行()
         断言(false, "命令行：语法错误应使用 Y2001");
     }
 
+    const 重复声明源 = 写源("诊断重复声明", `设甲为一。` ~ "\n" ~ `设甲为二。` ~ "\n");
+    auto 重复声明JSON = 执行([雅言, "检查", 重复声明源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(重复声明JSON.输出);
+        断言(重复声明JSON.码 != 0 && 对象["diagnostics"][0]["code"].get!string == "Y3002",
+             "命令行：重复声明应使用 Y3002");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：重复声明应使用 Y3002");
+    }
+
+    const 缺失模块源 = 写源("诊断缺失模块", `引《不存在的诊断模块》。` ~ "\n");
+    auto 缺失模块JSON = 执行([雅言, "检查", 缺失模块源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(缺失模块JSON.输出);
+        断言(缺失模块JSON.码 != 0 && 对象["diagnostics"][0]["code"].get!string == "Y4001",
+             "命令行：模块错误应使用 Y4001");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：模块错误应使用 Y4001");
+    }
+
+    const 未知语言JSON = 执行([雅言, "检查", 检查错误源, "--语言", "火星文", "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(未知语言JSON.输出);
+        断言(未知语言JSON.码 != 0 && 对象["diagnostics"][0]["code"].get!string == "Y4001" &&
+             对象["diagnostics"][0]["line"].get!int == 0,
+             "命令行：未知语言应使用配置错误代码 Y4001");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：未知语言应使用配置错误代码 Y4001");
+    }
+
+    写源("诊断坏模块", `设函数坏：` ~ "\n" ~ `    设甲（数）为“文”。` ~ "\n");
+    const 导入错误源 = 写源("诊断导入", `引《诊断坏模块》。` ~ "\n" ~ `输出求坏。` ~ "\n");
+    auto 导入错误 = 执行([雅言, "检查", 导入错误源]);
+    auto 导入错误JSON = 执行([雅言, "检查", 导入错误源, "--json"]);
+    try
+    {
+        auto 对象 = parseJSON(导入错误JSON.输出);
+        auto 诊断 = 对象["diagnostics"][0];
+        断言(导入错误JSON.码 != 0 && 诊断["code"].get!string == "Y3001" &&
+             对象["file"].get!string.canFind("诊断坏模块.雅") &&
+             诊断["line"].get!int == 2,
+             "命令行：导入模块的错误应归到模块文件");
+        断言(导入错误.码 != 0 && 导入错误.输出.canFind("诊断坏模块.雅") &&
+             导入错误.输出.canFind("第 2 行"),
+             "命令行：文本诊断应显示模块文件与行号");
+    }
+    catch (Exception)
+    {
+        断言(false, "命令行：导入模块的错误应归到模块文件");
+        断言(false, "命令行：文本诊断应显示模块文件与行号");
+    }
+
     foreach (名; ["语法总览", "英文", "日文", "伪中国语"])
     {
         const 源 = buildPath(项目根, "示例", 名 ~ ".雅");

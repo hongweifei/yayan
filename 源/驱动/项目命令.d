@@ -6,7 +6,7 @@ import std.path : buildPath, extension, setExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
-import 基础.诊断 : 编译错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
+import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
 import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
@@ -199,7 +199,7 @@ int 命令检查项目(string[] 参数)
             writeln("检查通过：" ~ 目标);
         return 0;
     }
-    catch (编译错误 e)
+    catch (诊断错误 e)
     {
         if (选项.JSON)
         {
@@ -212,7 +212,7 @@ int 命令检查项目(string[] 参数)
     {
         if (选项.JSON)
         {
-            writeln(检查失败JSON(当前文件, e.msg));
+            writeln(检查失败JSON(当前文件, e.msg, "Y4001"));
             return 1;
         }
         throw e;

@@ -45,7 +45,7 @@ dub build --build=release
 
 未写 `-o` 时，`编译` 在 Windows 把源文件扩展名替换为 `.exe`，Linux 与 macOS 去掉 `.雅` 后直接生成无后缀的可执行文件。
 
-`检查` 与 `检查项目` 加 `--json` 时只输出一行 JSON：成功为 `{"ok":true,"file":"...","diagnostics":[]}`，失败为 `{"ok":false,"file":"...","diagnostics":[{"code":"Y3001","severity":"error","line":1,"column":1,"message":"..."}]}`。诊断代码按阶段区分词法、语法、类型、名称、模块与输入输出错误，严重级别当前为 `error`；诊断说明使用当前源码语言，适合 CI 与编辑器读取。
+`检查` 与 `检查项目` 加 `--json` 时只输出一行 JSON：成功为 `{"ok":true,"file":"...","diagnostics":[]}`，失败为 `{"ok":false,"file":"...","diagnostics":[{"code":"Y3001","severity":"error","line":1,"column":1,"message":"..."}]}`。`file` 是诊断来源文件，导入模块中的错误归到模块文件；没有源码位置的配置、项目与命令行错误使用 `0` 行、`0` 列。诊断代码按阶段区分词法、语法、类型、名称、模块与输入输出错误，严重级别当前为 `error`；诊断说明使用当前源码语言，适合 CI 与编辑器读取。
 
 ## 项目
 

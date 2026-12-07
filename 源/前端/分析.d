@@ -3,7 +3,7 @@ module 前端.分析;
 import std.file : readText;
 import std.path : absolutePath, buildNormalizedPath;
 
-import 基础.诊断 : 设诊断语言;
+import 基础.诊断 : 编译错误, 设诊断语言, 设诊断文件;
 import 前端.编译状态;
 import 前端.类型.检查;
 import 前端.语法.顶层;
@@ -25,13 +25,14 @@ import 前端.语言.目录 : 取语言配置;
     上下文.搜索路径 = 搜索路径;
     上下文.包搜索路径 = 包搜索路径;
     auto 绝对 = buildNormalizedPath(absolutePath(路径));
+    设诊断文件(绝对);
     上下文.已导入[绝对] = true;
 
     string 文本;
     try
         文本 = readText(路径);
     catch (Exception)
-        throw new Exception("无法读取源文件“" ~ 路径 ~ "”。请确认文件存在，且以 UTF-8 编码保存。");
+        throw new 编译错误(0, 0, "无法读取源文件“" ~ 路径 ~ "”。请确认文件存在，且以 UTF-8 编码保存。", "Y5001");
 
     auto 解析 = 解析语言指令(文本, 默认语言);
     上下文.语言 = 解析.语言;
