@@ -162,8 +162,17 @@ class C语句生成器 : C表达式生成器
         if (可原地追加(n))
         {
             auto c = 查变量(n.名);
-            auto 值 = 求值(*当前缓冲, n.子[0].子[1]);
-            发射(*当前缓冲, "yy_text_append(&" ~ c ~ ", " ~ 值 ~ ");");
+            auto 右 = n.子[0].子[1];
+            if (是文本转换右值(右))
+            {
+                auto 值 = 求值(*当前缓冲, 右.子[0]);
+                发射(*当前缓冲, "yy_text_append_text(&" ~ c ~ ", " ~ 值 ~ ");");
+            }
+            else
+            {
+                auto 值 = 求值(*当前缓冲, 右);
+                发射(*当前缓冲, "yy_text_append(&" ~ c ~ ", " ~ 值 ~ ");");
+            }
             return;
         }
         auto 值 = 求值(*当前缓冲, n.子[0]);
@@ -188,6 +197,26 @@ class C语句生成器 : C表达式生成器
         return 可原地追加右值(二元.子[1]);
     }
 
+    /// 识别无副作用的内置文本转换调用。
+    bool 是文本转换右值(ref 节点 n)
+    {
+        if (n.类 != 节点类.调用 || n.名 != "文本" || n.子.length != 1)
+            return false;
+        if (函数标识(n) in 函数名)
+            return false;
+        switch (n.子[0].类)
+        {
+            case 节点类.名称:
+            case 节点类.字面文:
+            case 节点类.字面数:
+            case 节点类.字面真伪:
+            case 节点类.字面空:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// 判断右值是否无副作用，且可直接作为文本追加的来源。
     bool 可原地追加右值(ref 节点 n)
     {
@@ -198,21 +227,7 @@ class C语句生成器 : C表达式生成器
             case 节点类.名称:
                 return true;
             case 节点类.调用:
-                if (n.名 != "文本" || n.子.length != 1)
-                    return false;
-                if (函数标识(n) in 函数名)
-                    return false;
-                switch (n.子[0].类)
-                {
-                    case 节点类.名称:
-                    case 节点类.字面文:
-                    case 节点类.字面数:
-                    case 节点类.字面真伪:
-                    case 节点类.字面空:
-                        return true;
-                    default:
-                        return false;
-                }
+                return 是文本转换右值(n);
             default:
                 return false;
         }

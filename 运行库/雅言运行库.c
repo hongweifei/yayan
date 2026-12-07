@@ -620,13 +620,27 @@ static void yy_buf_put(yy_buf *b, const char *s)
     b->data[b->len] = '\0';
 }
 
+static size_t yy_format_num(double n, char *buf, size_t cap)
+{
+    int 长度;
+    if (isfinite(n) && n == floor(n) && fabs(n) < 1e15)
+        长度 = snprintf(buf, cap, "%.0f", n);
+    else
+        长度 = snprintf(buf, cap, "%.15g", n);
+    return 长度 > 0 && (size_t)长度 < cap ? (size_t)长度 : 0;
+}
+
+static size_t yy_format_int(int n, char *buf, size_t cap)
+{
+    int 长度 = snprintf(buf, cap, "%d", n);
+    return 长度 > 0 && (size_t)长度 < cap ? (size_t)长度 : 0;
+}
+
 static yy_value yy_num_text(double n)
 {
     char buf[64];
-    if (isfinite(n) && n == floor(n) && fabs(n) < 1e15)
-        snprintf(buf, sizeof buf, "%.0f", n);
-    else
-        snprintf(buf, sizeof buf, "%.15g", n);
+    size_t 长度 = yy_format_num(n, buf, sizeof buf);
+    buf[长度] = '\0';
     return yy_text(buf);
 }
 
@@ -645,7 +659,8 @@ static yy_value yy_to_text(yy_value v)
         case YY_ZIJIE:
         {
             char buf[32];
-            snprintf(buf, sizeof buf, "%d", (int)v.integer);
+            size_t 长度 = yy_format_int((int)v.integer, buf, sizeof buf);
+            buf[长度] = '\0';
             return yy_text(buf);
         }
         case YY_WEN:
@@ -725,6 +740,11 @@ static yy_value yy_to_text(yy_value v)
     }
 }
 
+yy_value yy_text_of(yy_value v)
+{
+    return yy_to_text(v);
+}
+
 static yy_value yy_text_concat(yy_value a, yy_value b)
 {
     const char *左 = yy_text_data(a);
@@ -744,6 +764,47 @@ static yy_value yy_text_concat(yy_value a, yy_value b)
 }
 
 /* 自赋值累加：目标字符串独占时原地追加，避免每轮复制整个前缀。 */
+static yy_string *yy_text_reserve(yy_value *slot, size_t 需要)
+{
+    yy_string *p = (yy_string *)slot->owner;
+    if (p->cap < 需要)
+    {
+        size_t cap = p->cap ? p->cap : 16;
+        while (cap < 需要)
+        {
+            if (cap > (size_t)-1 / 2)
+                yy_alloc_fail();
+            cap *= 2;
+        }
+        p = realloc(p, sizeof *p + cap + 1);
+        if (!p)
+            yy_alloc_fail();
+        p->cap = cap;
+        slot->owner = &p->h;
+    }
+    return p;
+}
+
+static void yy_text_append_bytes(yy_value *slot, const char *右, size_t 右长, int 自身)
+{
+    yy_string *p = (yy_string *)slot->owner;
+    size_t 左长 = p->len;
+    if (左长 > (size_t)-1 - 右长 - 1)
+        yy_alloc_fail();
+    p = yy_text_reserve(slot, 左长 + 右长);
+    if (自身)
+    {
+        右 = p->data;
+        memmove(p->data + 左长, 右, 左长 + 1);
+    }
+    else
+    {
+        memcpy(p->data + 左长, 右, 右长 + 1);
+    }
+    p->len = 左长 + 右长;
+    slot->text = p->data;
+}
+
 static void yy_text_append(yy_value *slot, yy_value rhs)
 {
     if (slot->kind == YY_WEN && slot->owner && slot->owner->kind == YY_WEN &&
@@ -751,57 +812,95 @@ static void yy_text_append(yy_value *slot, yy_value rhs)
         (rhs.kind == YY_WEN || rhs.kind == YY_SHU || rhs.kind == YY_ZHENG ||
          rhs.kind == YY_ZIJIE || rhs.kind == YY_BIAO || rhs.kind == YY_MEI))
     {
-        yy_string *p = (yy_string *)slot->owner;
-        yy_value 文本 = rhs;
-        int 转换 = rhs.kind != YY_WEN;
-        const char *右;
-        size_t 左长 = p->len;
-        size_t 右长;
-        int 自身;
-        if (转换)
-            文本 = yy_to_text(rhs);
-        右 = yy_text_data(文本);
-        右长 = strlen(右);
-        自身 = 文本.owner == slot->owner;
-        if (自身)
-            右长 = 左长;
-        if (左长 > (size_t)-1 - 右长 - 1)
-            yy_alloc_fail();
-        if (p->cap < 左长 + 右长)
+        if (rhs.kind == YY_SHU)
         {
-            size_t cap = p->cap ? p->cap : 16;
-            while (cap < 左长 + 右长)
-            {
-                if (cap > (size_t)-1 / 2)
-                    yy_alloc_fail();
-                cap *= 2;
-            }
-            p = realloc(p, sizeof *p + cap + 1);
-            if (!p)
-                yy_alloc_fail();
-            p->cap = cap;
-            slot->owner = &p->h;
+            char buf[64];
+            size_t 右长 = yy_format_num(rhs.num, buf, sizeof buf);
+            yy_text_append_bytes(slot, buf, 右长, 0);
+            return;
         }
-        if (自身)
+        if (rhs.kind == YY_ZHENG || rhs.kind == YY_ZIJIE)
         {
-            右 = p->data;
-            memmove(p->data + 左长, 右, 左长 + 1);
+            char buf[32];
+            size_t 右长 = yy_format_int((int)rhs.integer, buf, sizeof buf);
+            yy_text_append_bytes(slot, buf, 右长, 0);
+            return;
         }
-        else
+
         {
-            memcpy(p->data + 左长, 右, 右长 + 1);
+            yy_value 文本 = rhs;
+            int 转换 = rhs.kind != YY_WEN;
+            const char *右;
+            size_t 右长;
+            int 自身;
+            if (转换)
+                文本 = yy_to_text(rhs);
+            右 = yy_text_data(文本);
+            右长 = strlen(右);
+            自身 = 文本.owner == slot->owner;
+            if (自身)
+                右长 = ((yy_string *)slot->owner)->len;
+            yy_text_append_bytes(slot, 右, 右长, 自身);
+            if (转换)
+                yy_release(文本);
+            return;
         }
-        p->len = 左长 + 右长;
-        slot->text = p->data;
-        if (转换)
-            yy_release(文本);
-        return;
     }
 
     {
         yy_value 结果 = yy_add(*slot, rhs);
         yy_assign(slot, 结果);
         yy_release(结果);
+    }
+}
+
+/* 显式文本转换追加：右值按“文本”函数的结果处理。 */
+static void yy_text_append_text(yy_value *slot, yy_value rhs)
+{
+    if (slot->kind == YY_WEN && slot->owner && slot->owner->kind == YY_WEN &&
+        slot->owner->rc == 1)
+    {
+        if (rhs.kind == YY_SHU)
+        {
+            char buf[64];
+            size_t 右长 = yy_format_num(rhs.num, buf, sizeof buf);
+            yy_text_append_bytes(slot, buf, 右长, 0);
+            return;
+        }
+        if (rhs.kind == YY_ZHENG || rhs.kind == YY_ZIJIE)
+        {
+            char buf[32];
+            size_t 右长 = yy_format_int((int)rhs.integer, buf, sizeof buf);
+            yy_text_append_bytes(slot, buf, 右长, 0);
+            return;
+        }
+        if (rhs.kind == YY_WEN)
+        {
+            const char *右 = yy_text_data(rhs);
+            size_t 右长 = strlen(右);
+            int 自身 = rhs.owner == slot->owner;
+            if (自身)
+                右长 = ((yy_string *)slot->owner)->len;
+            yy_text_append_bytes(slot, 右, 右长, 自身);
+            return;
+        }
+
+        {
+            yy_value 文本 = yy_to_text(rhs);
+            const char *右 = yy_text_data(文本);
+            size_t 右长 = strlen(右);
+            yy_text_append_bytes(slot, 右, 右长, 0);
+            yy_release(文本);
+            return;
+        }
+    }
+
+    {
+        yy_value 文本 = yy_to_text(rhs);
+        yy_value 结果 = yy_add(*slot, 文本);
+        yy_assign(slot, 结果);
+        yy_release(结果);
+        yy_release(文本);
     }
 }
 
