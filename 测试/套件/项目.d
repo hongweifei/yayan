@@ -45,13 +45,43 @@ void 测试项目()
 
     const 坏模块 = buildPath(示例项目, "模块", "坏.雅");
     写文本(坏模块, `设坏（数）为“文”。` ~ "\n");
+    const 坏模块二 = buildPath(示例项目, "模块", "坏二.雅");
+    写文本(坏模块二, `设坏二（数）为“文”。` ~ "\n");
     const 项目检查坏 = 运行项目(示例项目, "检查项目");
-    断言(项目检查坏.码 != 0 && 项目检查坏.输出.canFind("类型不匹配"),
-         "项目：检查项目应覆盖未被入口导入的源文件");
+    断言(项目检查坏.码 != 0 && 项目检查坏.输出.canFind("类型不匹配") &&
+         项目检查坏.输出.canFind("坏.雅") && 项目检查坏.输出.canFind("坏二.雅"),
+         "项目：检查项目应覆盖未被入口导入的源文件并输出全部诊断");
+    const 项目坏JSON = 运行项目(示例项目, "检查项目", ["--json"]);
+    try
+    {
+        auto 对象 = parseJSON(项目坏JSON.输出);
+        auto 诊断 = 对象["diagnostics"].array;
+        断言(项目坏JSON.码 != 0 && 诊断.length == 2,
+             "项目：检查项目应收集多个源文件的诊断");
+        bool 有坏 = false;
+        bool 有坏二 = false;
+        foreach (项; 诊断)
+        {
+            auto 文件 = 项["file"].get!string;
+            有坏 = 有坏 || 文件.canFind("坏.雅");
+            有坏二 = 有坏二 || 文件.canFind("坏二.雅");
+        }
+        断言(有坏 && 有坏二, "项目：多文件诊断应分别记录来源文件");
+    }
+    catch (Exception)
+    {
+        断言(false, "项目：检查项目应收集多个源文件的诊断");
+        断言(false, "项目：多文件诊断应分别记录来源文件");
+    }
     if (坏模块.exists)
     {
         import std.file : remove;
         remove(坏模块);
+    }
+    if (坏模块二.exists)
+    {
+        import std.file : remove;
+        remove(坏模块二);
     }
 
     const 项目运行 = 运行项目(示例项目, "运行");

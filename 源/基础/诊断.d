@@ -1,5 +1,6 @@
 module 基础.诊断;
 
+import std.array : join;
 import std.conv : to;
 
 import 基础.JSON : JSON字符串;
@@ -104,9 +105,11 @@ void 语法错误(int 行, int 列, string 说明, string 代码 = "Y2001")
     throw new 编译错误(行, 列, 说明, 代码);
 }
 
-private string 诊断条目JSON(int 行, int 列, string 代码, 诊断严重性 严重性, string 说明)
+private string 诊断条目JSON(string 文件, int 行, int 列, string 代码,
+    诊断严重性 严重性, string 说明)
 {
-    return "{\"code\":" ~ JSON字符串(代码) ~
+    return "{\"file\":" ~ JSON字符串(文件) ~
+        ",\"code\":" ~ JSON字符串(代码) ~
         ",\"severity\":" ~ JSON字符串(严重性名(严重性)) ~
         ",\"line\":" ~ to!string(行) ~
         ",\"column\":" ~ to!string(列) ~
@@ -124,11 +127,11 @@ string 检查失败JSON(string 文件, string 说明, string 代码 = "Y5001")
 {
     return "{\"ok\":false,\"file\":" ~ JSON字符串(文件) ~
         ",\"diagnostics\":[" ~
-        诊断条目JSON(0, 0, 代码, 诊断严重性.错误, 说明) ~ "]}";
+        诊断条目JSON(文件, 0, 0, 代码, 诊断严重性.错误, 说明) ~ "]}";
 }
 
-/// 诊断对象对应的 JSON 结果，优先使用错误自身记录的文件。
-string 诊断JSON(诊断错误 错误, string 文件)
+/// 诊断对象对应的 JSON 条目；文件优先使用错误自身记录的值。
+private string 诊断项JSON(诊断错误 错误, string 文件)
 {
     int 行;
     int 列;
@@ -141,7 +144,26 @@ string 诊断JSON(诊断错误 错误, string 文件)
         消息 = 编译.本地化说明;
     }
     auto 来源 = 错误.文件.length > 0 ? 错误.文件 : 文件;
+    return 诊断条目JSON(来源, 行, 列, 错误.代码, 诊断严重性.错误, 消息);
+}
+
+/// 单个诊断对象对应的 JSON 结果。
+string 诊断JSON(诊断错误 错误, string 文件)
+{
+    auto 来源 = 错误.文件.length > 0 ? 错误.文件 : 文件;
     return "{\"ok\":false,\"file\":" ~ JSON字符串(来源) ~
-        ",\"diagnostics\":[" ~
-        诊断条目JSON(行, 列, 错误.代码, 诊断严重性.错误, 消息) ~ "]}";
+        ",\"diagnostics\":[" ~ 诊断项JSON(错误, 文件) ~ "]}";
+}
+
+/// 多个诊断对象对应的 JSON 结果。顶层文件取第一个诊断的来源。
+string 诊断列表JSON(诊断错误[] 错误, string 文件)
+{
+    if (错误.length == 0)
+        return 检查成功JSON(文件);
+    auto 首个 = 错误[0].文件.length > 0 ? 错误[0].文件 : 文件;
+    string[] 条目;
+    foreach (e; 错误)
+        条目 ~= 诊断项JSON(e, 文件);
+    return "{\"ok\":false,\"file\":" ~ JSON字符串(首个) ~
+        ",\"diagnostics\":[" ~ 条目.join(",") ~ "]}";
 }

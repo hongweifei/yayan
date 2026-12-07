@@ -77,6 +77,19 @@ struct yy_value
 };
 
 static int yy_line = 1;
+static int yy_column = 0;
+static const char *yy_file = "";
+#define YY_CALL_STACK_MAX 64
+typedef struct
+{
+    const char *name;
+    const char *file;
+    int line;
+    int column;
+} yy_call_frame;
+static yy_call_frame yy_call_stack[YY_CALL_STACK_MAX];
+static int yy_call_depth = 0;
+static int yy_call_overflow = 0;
 static yy_array *yy_arrays = NULL;
 static yy_value **yy_scope_slots = NULL;
 static size_t yy_scope_count = 0;
@@ -97,9 +110,55 @@ static void yy_destroy(yy_obj *o);
 static void yy_collect_cycles(void);
 yy_value yy_add(yy_value a, yy_value b);
 
-void yy_set_line(int line)
+void yy_set_location(const char *file, int line, int column)
 {
+    yy_file = file ? file : "";
     yy_line = line;
+    yy_column = column;
+}
+
+void yy_enter_function(const char *name)
+{
+    if (yy_call_depth < YY_CALL_STACK_MAX)
+    {
+        yy_call_frame *frame = &yy_call_stack[yy_call_depth++];
+        frame->name = name ? name : "";
+        frame->file = yy_file;
+        frame->line = yy_line;
+        frame->column = yy_column;
+    }
+    else
+    {
+        yy_call_overflow++;
+    }
+}
+
+void yy_leave_function(void)
+{
+    if (yy_call_overflow > 0)
+    {
+        yy_call_overflow--;
+        return;
+    }
+    if (yy_call_depth > 0)
+    {
+        yy_call_frame *frame = &yy_call_stack[--yy_call_depth];
+        yy_file = frame->file;
+        yy_line = frame->line;
+        yy_column = frame->column;
+    }
+}
+
+static void yy_print_call_stack(void)
+{
+    int i;
+    if (yy_call_depth == 0 && yy_call_overflow == 0)
+        return;
+    fputs("调用栈：\n", stderr);
+    if (yy_call_overflow > 0)
+        fputs("  …（调用层数过深，已省略）\n", stderr);
+    for (i = yy_call_depth - 1; i >= 0; i--)
+        fprintf(stderr, "  在 %s 中\n", yy_call_stack[i].name);
 }
 
 static void yy_alloc_fail(void)
@@ -120,11 +179,19 @@ static void yy_error(const char *fmt, ...)
 {
     va_list ap;
     fflush(stdout);
-    fprintf(stderr, "运行错误（第 %d 行）：", yy_line);
+    if (yy_file[0] != '\0' && yy_line > 0)
+        fprintf(stderr, "运行错误（%s：第 %d 行第 %d 列）：", yy_file, yy_line, yy_column);
+    else if (yy_file[0] != '\0')
+        fprintf(stderr, "运行错误（%s）：", yy_file);
+    else if (yy_line > 0)
+        fprintf(stderr, "运行错误（第 %d 行第 %d 列）：", yy_line, yy_column);
+    else
+        fputs("运行错误：", stderr);
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     fputc('\n', stderr);
+    yy_print_call_stack();
     exit(2);
 }
 

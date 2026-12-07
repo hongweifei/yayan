@@ -6,7 +6,7 @@ import std.path : buildPath, extension, setExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
-import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON;
+import 基础.诊断 : 诊断错误, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
 import 驱动.平台 : 可执行后缀;
 import 驱动.流水线 : 编译到, 搜索路径;
 import 驱动.项目清单 : 项目配置, 读项目, 找项目清单, 项目模块路径, 项目包搜索路径;
@@ -187,11 +187,34 @@ int 命令检查项目(string[] 参数)
         目标 = 项目.根目录;
         当前文件 = 项目.入口;
         auto 文件列表 = 项目源文件(项目);
+        诊断错误[] 诊断集;
+        bool[string] 已见诊断;
         foreach (文件; 文件列表)
         {
             当前文件 = 文件;
             auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(文件);
-            分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+            try
+                分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+            catch (诊断错误 e)
+            {
+                if (e.文件.length == 0)
+                    e.文件 = 文件;
+                auto 键 = e.文件 ~ "\n" ~ e.代码 ~ "\n" ~ e.msg;
+                if (键 !in 已见诊断)
+                {
+                    已见诊断[键] = true;
+                    诊断集 ~= e;
+                }
+            }
+        }
+        if (诊断集.length > 0)
+        {
+            if (选项.JSON)
+                writeln(诊断列表JSON(诊断集, 目标));
+            else
+                foreach (e; 诊断集)
+                    stderr.writeln(e.msg);
+            return 1;
         }
         if (选项.JSON)
             writeln(检查成功JSON(目标));

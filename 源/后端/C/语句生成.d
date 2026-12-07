@@ -5,6 +5,7 @@ import std.conv : to;
 
 import 后端.C.生成基础;
 import 后端.C.表达式生成;
+import 后端.C.字面量 : C字符串;
 import 前端.语法.节点访问者 : 接受;
 import 前端.语法.语法树;
 import 语言.类型 : 是表类型;
@@ -121,13 +122,15 @@ class C语句生成器 : C表达式生成器
         auto 结果 = 新返回值();
         发射(b, "yy_value " ~ 结果 ~ " = yy_retain(" ~ 值 ~ ");");
         发射(b, "yy_scope_release(" ~ 根标记 ~ ");");
+        发射(b, "yy_leave_function();");
         发射(b, "return " ~ 结果 ~ ";");
     }
 
     protected void 生成语句(ref Appender!string b, ref 节点 n)
     {
         if (n.行 > 0 && n.类 != 节点类.语句组 && n.类 != 节点类.函数定义 && n.类 != 节点类.注释)
-            发射(b, "yy_set_line(" ~ to!string(n.行) ~ ");");
+            发射(b, "yy_set_location(" ~ C字符串(n.文件) ~ ", " ~
+                to!string(n.行) ~ ", " ~ to!string(n.列) ~ ");");
         当前缓冲 = &b;
         接受(n, this);
     }
