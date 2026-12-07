@@ -13,6 +13,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <limits.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -60,6 +61,8 @@ struct yy_array
     yy_value *items;
     const char *record_name;
     int is_map;
+    int *map_slots;
+    int map_cap;
 };
 
 struct yy_value
@@ -403,6 +406,7 @@ static void yy_destroy(yy_obj *o)
         for (i = 0; i < a->len; i++)
             yy_release(a->items[i]);
         yy_gc_pause--;
+        free(a->map_slots);
         free(a->items);
         free(a);
         yy_live_arrays--;
@@ -563,6 +567,7 @@ static void yy_collect_cycles(void)
                     yy_release(item);
                 }
             }
+            free(a->map_slots);
             free(a->items);
             if (a->h.prev_all)
                 a->h.prev_all->next_all = a->h.next_all;
@@ -1030,6 +1035,8 @@ yy_value yy_arr_new(void)
     a->items = NULL;
     a->record_name = NULL;
     a->is_map = 0;
+    a->map_slots = NULL;
+    a->map_cap = 0;
     v.kind = YY_BIAO;
     v.array = a;
     v.owner = &a->h;
@@ -1076,23 +1083,108 @@ static void yy_arr_set(yy_array *a, int i, yy_value item)
     a->items[i] = item;
 }
 
+static void yy_need_table(yy_value v, const char *op)
+{
+    if (v.kind != YY_BIAO || v.array->is_map)
+        yy_error_type("“%s”需要表，却得到“%s”。", op, yy_type_name(&v));
+}
+
 int yy_arr_count(yy_value v)
 {
-    if (v.kind != YY_BIAO)
-        yy_error_type("遍历需要表，却得到“%s”。", yy_type_name(&v));
+    yy_need_table(v, "遍历");
     return v.array->len;
 }
 
 yy_value yy_arr_at_int(yy_value v, int i)
 {
-    if (v.kind != YY_BIAO)
-        yy_error_type("取项需要表，却得到“%s”。", yy_type_name(&v));
+    yy_need_table(v, "取项");
     if (i < 0 || i >= v.array->len)
         yy_error_index("第 %d 项超出范围。", i + 1);
     return yy_retain(v.array->items[i]);
 }
 
-/* 映射：沿用 yy_array 的存储，键与值依次成对存放。 */
+/* 映射：键值按插入顺序存放在 items 中，map_slots 保存键项下标。
+ * 查找走哈希索引，映射键表与值表仍按 items 中的插入顺序生成。 */
+
+static uint64_t yy_hash_text(uint64_t h, const char *s)
+{
+    while (*s)
+    {
+        h ^= (unsigned char)*s++;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t yy_hash_double(double d)
+{
+    uint64_t bits;
+    if (d == 0.0)
+        d = 0.0;
+    memcpy(&bits, &d, sizeof bits);
+    bits ^= bits >> 33;
+    bits *= 0xff51afd7ed558ccdULL;
+    bits ^= bits >> 33;
+    return bits;
+}
+
+static uint64_t yy_hash_value(yy_value v)
+{
+    switch (v.kind)
+    {
+        case YY_KONG:
+            return 0x9e3779b97f4a7c15ULL;
+        case YY_SHU:
+            return yy_hash_double(v.num);
+        case YY_ZHENG:
+        case YY_ZIJIE:
+            return yy_hash_double((double)v.integer);
+        case YY_WEN:
+            return yy_hash_text(14695981039346656037ULL, yy_text_data(v));
+        case YY_ZHENWEI:
+            return v.boolean ? 0x6a09e667f3bcc909ULL : 0xbb67ae8584caa73bULL;
+        case YY_MEI:
+        {
+            uint64_t h = yy_hash_text(14695981039346656037ULL,
+                v.enum_name ? v.enum_name : "");
+            return yy_hash_text(h, v.enum_case ? v.enum_case : "");
+        }
+        case YY_BIAO:
+            return (uint64_t)(uintptr_t)v.array;
+        default:
+            return (uint64_t)v.kind;
+    }
+}
+
+static void yy_map_index_insert(yy_array *a, int key_index)
+{
+    size_t mask = (size_t)a->map_cap - 1;
+    size_t pos = (size_t)yy_hash_value(a->items[key_index]) & mask;
+    while (a->map_slots[pos] >= 0)
+        pos = (pos + 1) & mask;
+    a->map_slots[pos] = key_index;
+}
+
+static void yy_map_index_rebuild(yy_array *a)
+{
+    int entries = a->len / 2;
+    size_t 需要 = (size_t)entries * 2;
+    int cap = 8;
+    int i;
+    while ((size_t)cap < 需要)
+    {
+        if (cap > INT_MAX / 2)
+            yy_alloc_fail();
+        cap *= 2;
+    }
+    free(a->map_slots);
+    a->map_slots = yy_alloc(sizeof(int) * (size_t)cap);
+    a->map_cap = cap;
+    for (i = 0; i < cap; i++)
+        a->map_slots[i] = -1;
+    for (i = 0; i + 1 < a->len; i += 2)
+        yy_map_index_insert(a, i);
+}
 
 static yy_array *yy_map_array(yy_value v, const char *op)
 {
@@ -1103,12 +1195,18 @@ static yy_array *yy_map_array(yy_value v, const char *op)
 
 static int yy_map_find(yy_array *a, yy_value key)
 {
-    int i;
-    for (i = 0; i + 1 < a->len; i += 2)
+    size_t mask;
+    size_t pos;
+    if (!a->map_slots)
+        yy_map_index_rebuild(a);
+    mask = (size_t)a->map_cap - 1;
+    pos = (size_t)yy_hash_value(key) & mask;
+    while (a->map_slots[pos] >= 0)
     {
-        yy_value 相等 = yy_eq(a->items[i], key);
-        if (相等.kind == YY_ZHENWEI && 相等.boolean)
+        int i = a->map_slots[pos];
+        if (yy_eq(a->items[i], key).boolean)
             return i;
+        pos = (pos + 1) & mask;
     }
     return -1;
 }
@@ -1138,6 +1236,10 @@ void yy_map_set(yy_value v, yy_value key, yy_value value)
     }
     yy_arr_push(v, key);
     yy_arr_push(v, value);
+    if (a->len > a->map_cap)
+        yy_map_index_rebuild(a);
+    else
+        yy_map_index_insert(a, a->len - 2);
 }
 
 yy_value yy_map_has(yy_value v, yy_value key)
@@ -1330,8 +1432,6 @@ static int yy_index_arg(const char *fname, yy_value v)
 static yy_value yy_b_item(yy_value *a, int n)
 {
     yy_check_arity("项", n, 2, 2);
-    if (a[0].kind != YY_BIAO)
-        yy_error_type("“项”需要表，却得到“%s”。", yy_type_name(&a[0]));
     return yy_arr_at_int(a[0], yy_index_arg("项", a[1]) - 1);
 }
 
@@ -1339,8 +1439,7 @@ static yy_value yy_b_setitem(yy_value *a, int n)
 {
     int 序号;
     yy_check_arity("置项", n, 3, 3);
-    if (a[0].kind != YY_BIAO)
-        yy_error_type("“置项”需要表，却得到“%s”。", yy_type_name(&a[0]));
+    yy_need_table(a[0], "置项");
     序号 = yy_index_arg("置项", a[1]);
     if (序号 < 1 || 序号 > a[0].array->len)
         yy_error_index("第 %d 项超出范围（共 %d 项）。", 序号, a[0].array->len);
@@ -1351,6 +1450,7 @@ static yy_value yy_b_setitem(yy_value *a, int n)
 static yy_value yy_b_push(yy_value *a, int n)
 {
     yy_check_arity("追加", n, 2, 2);
+    yy_need_table(a[0], "追加");
     yy_arr_push(a[0], a[1]);
     return yy_retain(a[0]);
 }
