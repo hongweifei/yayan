@@ -200,6 +200,7 @@ int 命令检查项目(string[] 参数)
         auto 文件列表 = 项目源文件(项目);
         诊断错误[] 诊断集;
         bool[string] 已见诊断;
+        bool[string] 已分析语言;
         void 加入诊断(诊断错误 e)
         {
             if (e.文件.length == 0)
@@ -211,12 +212,26 @@ int 命令检查项目(string[] 参数)
                 诊断集 ~= e;
             }
         }
+        string[] 待分析;
+        bool[string] 已排队;
+        待分析 ~= 项目.入口;
+        已排队[项目.入口] = true;
         foreach (文件; 文件列表)
         {
+            if (文件 in 已排队)
+                continue;
+            已排队[文件] = true;
+            待分析 ~= 文件;
+        }
+        foreach (文件; 待分析)
+        {
+            if (文件 in 已分析语言)
+                continue;
             当前文件 = 文件;
             auto 模块路径 = 项目模块路径(项目) ~ 搜索路径(文件);
+            string[string] 本次语言;
             try
-                分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言);
+                分析源文件(文件, 模块路径, true, 项目包搜索路径(项目), 项目.语言, &本次语言);
             catch (诊断集合 e)
             {
                 foreach (子; e.错误)
@@ -226,6 +241,8 @@ int 命令检查项目(string[] 参数)
             {
                 加入诊断(e);
             }
+            foreach (路径; 本次语言.keys)
+                已分析语言[路径] = true;
         }
         if (诊断集.length > 0)
         {
