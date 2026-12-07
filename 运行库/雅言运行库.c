@@ -43,6 +43,7 @@ struct yy_obj
     int kind;
     int gc_internal;
     unsigned gc_gen;
+    int root_index;
     yy_obj *prev_all;
     yy_obj *next_all;
 };
@@ -119,7 +120,13 @@ static int yy_inited = 0;
 static long yy_gc_object_count = 0;
 static long yy_live_strings = 0;
 
+/* 根表存放所有带外部引用的堆对象，收集从这张表出发，不再全堆扫描找根。 */
+static yy_obj **yy_roots = NULL;
+static size_t yy_root_count = 0;
+static size_t yy_root_cap = 0;
+
 static yy_value yy_retain(yy_value v);
+static void yy_root_sync(yy_obj *o);
 static void yy_release(yy_value v);
 static void yy_destroy(yy_obj *o);
 static void yy_collect_cycles(void);
@@ -399,7 +406,10 @@ yy_value yy_enum_value(const char *enum_name, const char *enum_case, int order)
 static yy_value yy_retain(yy_value v)
 {
     if (v.owner)
+    {
         v.owner->rc++;
+        yy_root_sync(v.owner);
+    }
     return v;
 }
 
@@ -408,13 +418,19 @@ static void yy_slot_retain(yy_value v)
 {
     yy_retain(v);
     if (v.kind == YY_BIAO && v.owner)
+    {
         v.owner->gc_internal++;
+        yy_root_sync(v.owner);
+    }
 }
 
 static void yy_slot_release(yy_value v)
 {
     if (v.kind == YY_BIAO && v.owner && v.owner->gc_internal > 0)
+    {
         v.owner->gc_internal--;
+        yy_root_sync(v.owner);
+    }
     yy_release(v);
 }
 
@@ -422,6 +438,49 @@ static void yy_slot_release(yy_value v)
 static int yy_traceable(int kind)
 {
     return kind == YY_BIAO;
+}
+
+/* 根表用连续数组保存，对象内记下标，移出时与末项交换，增删都是常数时间。
+ * 判定条件是外部引用数大于零，即引用计数减去表内边数。 */
+static void yy_root_add(yy_obj *o)
+{
+    if (yy_root_count == yy_root_cap)
+    {
+        size_t next = yy_root_cap ? yy_root_cap * 2 : 64;
+        yy_obj **grown = realloc(yy_roots, sizeof(*grown) * next);
+        if (!grown)
+            yy_alloc_fail();
+        yy_roots = grown;
+        yy_root_cap = next;
+    }
+    o->root_index = (int)yy_root_count;
+    yy_roots[yy_root_count++] = o;
+}
+
+static void yy_root_remove(yy_obj *o)
+{
+    int 位 = o->root_index;
+    yy_obj *末尾;
+    if (位 < 0)
+        return;
+    yy_root_count--;
+    末尾 = yy_roots[yy_root_count];
+    yy_roots[位] = 末尾;
+    末尾->root_index = 位;
+    o->root_index = -1;
+}
+
+/* 引用计数与内部边数每次变化后调用，保证根表始终等于外部引用为正的对象集合。 */
+static void yy_root_sync(yy_obj *o)
+{
+    int 是根;
+    if (!yy_traceable(o->kind))
+        return;
+    是根 = o->rc > o->gc_internal;
+    if (是根 && o->root_index < 0)
+        yy_root_add(o);
+    else if (!是根 && o->root_index >= 0)
+        yy_root_remove(o);
 }
 
 static void yy_gc_register(yy_obj *o)
@@ -436,6 +495,7 @@ static void yy_gc_register(yy_obj *o)
 
 static void yy_gc_unregister(yy_obj *o)
 {
+    yy_root_remove(o);
     if (o->prev_all)
         o->prev_all->next_all = o->next_all;
     else
@@ -561,6 +621,7 @@ static void yy_release(yy_value v)
     if (o->rc > 1)
     {
         o->rc--;
+        yy_root_sync(o);
         if (yy_traceable(o->kind) && !yy_collecting && yy_gc_pause == 0)
         {
             yy_cycle_hints++;
@@ -573,6 +634,7 @@ static void yy_release(yy_value v)
         return;
     }
     o->rc = 0;
+    yy_root_sync(o);
     yy_destroy(o);
 }
 
@@ -694,6 +756,7 @@ static void yy_sweep_child(yy_value child, void *context)
         target->gc_internal--;
     if (target->rc > 0)
         target->rc--;
+    yy_root_sync(target);
 }
 
 #ifndef YY_NDEBUG
@@ -710,8 +773,34 @@ static void yy_verify_internal(void)
     yy_obj *o;
     long recorded = 0;
     long actual = 0;
+    long 根数 = 0;
+    size_t i;
     for (o = yy_gc_objects; o; o = o->next_all)
+    {
         recorded += o->gc_internal;
+        if (o->rc > o->gc_internal)
+            根数++;
+        if (o->root_index >= 0 &&
+            (o->root_index >= (int)yy_root_count || yy_roots[o->root_index] != o))
+        {
+            fprintf(stderr, "内部错误：根表下标 %d 不指向自身。\n", o->root_index);
+            abort();
+        }
+    }
+    if (根数 != (long)yy_root_count)
+    {
+        fprintf(stderr, "内部错误：根表有 %ld 项，外部引用为正的对象有 %ld 个。\n",
+                (long)yy_root_count, 根数);
+        abort();
+    }
+    for (i = 0; i < yy_root_count; i++)
+    {
+        if (!(yy_roots[i]->rc > yy_roots[i]->gc_internal))
+        {
+            fprintf(stderr, "内部错误：根表第 %ld 项没有外部引用。\n", (long)i);
+            abort();
+        }
+    }
     for (o = yy_gc_objects; o; o = o->next_all)
         yy_trace_children(o, yy_count_edge, &actual);
     if (recorded != actual)
@@ -729,6 +818,7 @@ static void yy_collect_cycles(void)
     yy_obj *o;
     yy_obj *next;
     yy_obj *dead = NULL;
+    size_t 根;
 
     if (yy_collecting || yy_gc_pause != 0 || !yy_gc_objects)
         return;
@@ -744,11 +834,8 @@ static void yy_collect_cycles(void)
 #ifndef YY_NDEBUG
     yy_verify_internal();
 #endif
-    for (o = yy_gc_objects; o; o = o->next_all)
-    {
-        if (o->rc > o->gc_internal)
-            yy_mark_root(o);
-    }
+    for (根 = 0; 根 < yy_root_count; 根++)
+        yy_mark_root(yy_roots[根]);
     yy_mark_drain();
 
     /* 清扫分两步：先摘除全部不可达对象并处理指向可达对象的边，再统一释放。
@@ -1394,7 +1481,9 @@ yy_value yy_arr_new(void)
     a->h.kind = YY_BIAO;
     a->h.gc_internal = 0;
     a->h.gc_gen = 0;
+    a->h.root_index = -1;
     yy_gc_register(&a->h);
+    yy_root_sync(&a->h);
     a->len = 0;
     a->cap = 0;
     a->items = NULL;
