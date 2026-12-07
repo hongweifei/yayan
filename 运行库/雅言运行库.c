@@ -96,6 +96,8 @@ static yy_call_frame yy_call_stack[YY_CALL_STACK_MAX];
 static int yy_call_depth = 0;
 static int yy_call_overflow = 0;
 static yy_obj *yy_gc_objects = NULL;
+/* 对象栈保留四千零九十六项的容量；更深的栈用完即整块释放。 */
+#define YY_OBJ_STACK_KEEP 4096
 static yy_obj **yy_mark_stack = NULL;
 static size_t yy_mark_len = 0;
 static size_t yy_mark_cap = 0;
@@ -504,6 +506,18 @@ static void yy_obj_stack_push(yy_obj ***stack, size_t *len, size_t *cap, yy_obj 
     (*stack)[(*len)++] = o;
 }
 
+/* 对象栈只在深层结构时增长，用完必为空；容量超过保留上限就整块释放，
+ * 避免一次深结构让进程长期占住大块内存。 */
+static void yy_obj_stack_release(yy_obj ***stack, size_t *len, size_t *cap)
+{
+    if (*cap <= YY_OBJ_STACK_KEEP)
+        return;
+    free(*stack);
+    *stack = NULL;
+    *len = 0;
+    *cap = 0;
+}
+
 /* 释放沿无环链递归下降时，调用栈深度随链长增长。待释放对象先进栈，
  * 由最外层调用逐个出栈处理，链再深也只占常数调用栈。 */
 static void yy_destroy(yy_obj *o)
@@ -529,6 +543,7 @@ static void yy_destroy(yy_obj *o)
     }
     yy_gc_pause--;
     yy_destroying = 0;
+    yy_obj_stack_release(&yy_destroy_stack, &yy_destroy_len, &yy_destroy_cap);
 }
 
 /* 收集成本随存活对象数增长；提示阈值同步放大，保持均摊成本稳定。 */
@@ -660,6 +675,7 @@ static void yy_mark_drain(void)
         yy_obj *o = yy_mark_stack[--yy_mark_len];
         yy_trace_children(o, yy_mark_child, NULL);
     }
+    yy_obj_stack_release(&yy_mark_stack, &yy_mark_len, &yy_mark_cap);
 }
 
 static void yy_sweep_child(yy_value child, void *context)
