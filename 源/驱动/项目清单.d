@@ -1,6 +1,7 @@
 module 驱动.项目清单;
 
 import std.algorithm.searching : canFind;
+import std.algorithm.sorting : sort;
 import std.file : exists, getcwd, isDir, isFile, readText;
 import std.json : JSONException, JSONType, JSONValue, parseJSON;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, extension, isAbsolute;
@@ -208,13 +209,16 @@ string 找项目清单(string 起目录 = "")
 }
 
 /// 项目模块搜索路径：项目根、清单中的模块路径、本地依赖。
+/// 依赖按名称排序，保证未限定模块名的解析顺序稳定。
 string[] 项目模块路径(项目配置 项目)
 {
     string[] 路径;
     路径 ~= 项目.根目录;
     路径 ~= 项目.模块路径;
-    foreach (名, 依赖路径; 项目.依赖)
-        路径 ~= 依赖路径;
+    auto 依赖名 = 项目.依赖.keys;
+    依赖名.sort;
+    foreach (名; 依赖名)
+        路径 ~= 项目.依赖[名];
     return 路径;
 }
 

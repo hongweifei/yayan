@@ -2,7 +2,7 @@ module 前端.语法.顶层;
 
 import std.algorithm.searching : canFind;
 import std.array : join;
-import std.file : exists, readText;
+import std.file : exists, isDir, readText;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, dirSeparator;
 import std.string : split;
 

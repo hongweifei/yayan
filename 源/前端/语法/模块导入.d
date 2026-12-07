@@ -2,7 +2,7 @@ module 前端.语法.模块导入;
 
 import std.algorithm.searching : canFind;
 import std.array : join;
-import std.file : exists, readText;
+import std.file : exists, isDir, readText;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, dirSeparator;
 import std.string : split;
 
@@ -42,20 +42,15 @@ mixin template 模块加载()
             候选 ~= 上下文.搜索路径;
         }
 
-        string 路径;
-        foreach (目录; 候选)
-        {
-            auto p = buildPath(目录, 相对);
-            if (exists(p))
-            {
-                路径 = p;
-                break;
-            }
-        }
-        if (路径.length == 0)
-            语法错误(引词.行, 引词.列, "找不到模块《" ~ 名 ~ "》。", "Y4001");
+        auto 候选文件 = 查找候选文件(候选, 相对);
+        if (候选文件.length == 0)
+            语法错误(引词.行, 引词.列,
+                "找不到模块《" ~ 名 ~ "》。已搜索：\n  " ~ 候选文件说明(候选, 相对), "Y4001");
+        if (候选文件.length > 1)
+            语法错误(引词.行, 引词.列,
+                "模块《" ~ 名 ~ "》对应多个文件：\n  " ~ 候选文件.join("\n  "), "Y4001");
 
-        auto 绝对 = buildNormalizedPath(absolutePath(路径));
+        auto 绝对 = 候选文件[0];
         if (导入链.canFind(绝对))
             语法错误(引词.行, 引词.列, "模块《" ~ 名 ~ "》出现循环引用。", "Y4001");
 
@@ -96,11 +91,11 @@ mixin template 模块加载()
         上下文.已导入[绝对] = true;
         string 文本;
         try
-            文本 = readText(路径);
+            文本 = readText(绝对);
         catch (Exception)
             语法错误(引词.行, 引词.列, "无法读取模块《" ~ 名 ~ "》。", "Y4001");
         auto 解析 = 解析语言指令(文本, this.语言);
-        auto 子 = new 顶层分析器(解析.文本, 路径, 上下文, 导入链 ~ 绝对, 规范名, 解析.语言);
+        auto 子 = new 顶层分析器(解析.文本, 绝对, 上下文, 导入链 ~ 绝对, 规范名, 解析.语言);
         auto 旧语言 = 诊断语言();
         auto 旧文件 = 诊断文件();
         设诊断语言(解析.语言.名);
@@ -158,6 +153,39 @@ mixin template 模块加载()
                 语法错误(行, 列, "模块名《" ~ 名 ~ "》含有非法路径片段“" ~ 段名 ~ "”。", "Y4001");
         }
         return 段;
+    }
+
+    /// 把各搜索目录下的候选路径规范为绝对路径并去重。
+    private string[] 候选路径(string[] 目录表, string 相对)
+    {
+        bool[string] 已见;
+        string[] 结果;
+        foreach (目录; 目录表)
+        {
+            auto 路径 = buildNormalizedPath(absolutePath(buildPath(目录, 相对)));
+            if (路径 in 已见)
+                continue;
+            已见[路径] = true;
+            结果 ~= 路径;
+        }
+        return 结果;
+    }
+
+    /// 返回实际存在且可读取的候选文件。多个不同文件同时存在时由调用方报歧义。
+    private string[] 查找候选文件(string[] 目录表, string 相对)
+    {
+        string[] 结果;
+        foreach (路径; 候选路径(目录表, 相对))
+        {
+            if (exists(路径) && !isDir(路径))
+                结果 ~= 路径;
+        }
+        return 结果;
+    }
+
+    private string 候选文件说明(string[] 目录表, string 相对)
+    {
+        return 候选路径(目录表, 相对).join("\n  ");
     }
 
     private string 模块文件路径(string[] 段)
