@@ -161,9 +161,25 @@ static void yy_print_call_stack(void)
         fprintf(stderr, "  在 %s 中\n", yy_call_stack[i].name);
 }
 
+static void yy_print_error_prefix(const char *code)
+{
+    if (yy_file[0] != '\0' && yy_line > 0)
+        fprintf(stderr, "运行错误[%s]（%s：第 %d 行第 %d 列）：",
+            code, yy_file, yy_line, yy_column);
+    else if (yy_file[0] != '\0')
+        fprintf(stderr, "运行错误[%s]（%s）：", code, yy_file);
+    else if (yy_line > 0)
+        fprintf(stderr, "运行错误[%s]（第 %d 行第 %d 列）：", code, yy_line, yy_column);
+    else
+        fprintf(stderr, "运行错误[%s]：", code);
+}
+
 static void yy_alloc_fail(void)
 {
-    fputs("运行错误：内存不足。\n", stderr);
+    fflush(stdout);
+    yy_print_error_prefix("R9001");
+    fputs("内存不足。\n", stderr);
+    yy_print_call_stack();
     exit(3);
 }
 
@@ -175,18 +191,11 @@ static void *yy_alloc(size_t n)
     return p;
 }
 
-static void yy_error(const char *fmt, ...)
+static void yy_error_code(const char *code, const char *fmt, ...)
 {
     va_list ap;
     fflush(stdout);
-    if (yy_file[0] != '\0' && yy_line > 0)
-        fprintf(stderr, "运行错误（%s：第 %d 行第 %d 列）：", yy_file, yy_line, yy_column);
-    else if (yy_file[0] != '\0')
-        fprintf(stderr, "运行错误（%s）：", yy_file);
-    else if (yy_line > 0)
-        fprintf(stderr, "运行错误（第 %d 行第 %d 列）：", yy_line, yy_column);
-    else
-        fputs("运行错误：", stderr);
+    yy_print_error_prefix(code);
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
@@ -194,6 +203,14 @@ static void yy_error(const char *fmt, ...)
     yy_print_call_stack();
     exit(2);
 }
+
+#define yy_error(...) yy_error_code("R0001", __VA_ARGS__)
+#define yy_error_type(...) yy_error_code("R1001", __VA_ARGS__)
+#define yy_error_math(...) yy_error_code("R2001", __VA_ARGS__)
+#define yy_error_index(...) yy_error_code("R3001", __VA_ARGS__)
+#define yy_error_assert(...) yy_error_code("R4001", __VA_ARGS__)
+#define yy_error_call(...) yy_error_code("R5001", __VA_ARGS__)
+#define yy_error_resource(...) yy_error_code("R9001", __VA_ARGS__)
 
 static const char *yy_type_name(const yy_value *v)
 {
@@ -302,7 +319,7 @@ yy_value yy_byte(int n)
 {
     yy_value v = yy_nil();
     if (n < 0 || n > 255)
-        yy_error("字节必须在 0 到 255 之间，却得到 %d。", n);
+        yy_error_type("字节必须在 0 到 255 之间，却得到 %d。", n);
     v.kind = YY_ZIJIE;
     v.integer = (int32_t)n;
     return v;
@@ -637,10 +654,10 @@ static yy_value yy_to_text(yy_value v)
             for (i = 0; i < yy_text_depth; i++)
             {
                 if (yy_text_stack[i] == v.array)
-                    yy_error("表含有循环引用，无法转为文本。");
+                    yy_error_resource("表含有循环引用，无法转为文本。");
             }
             if (yy_text_depth >= 64)
-                yy_error("表的嵌套过深。");
+                yy_error_resource("表的嵌套过深。");
             yy_text_stack[yy_text_depth++] = v.array;
             if (v.array->is_map)
             {
@@ -734,13 +751,13 @@ int yy_truth(yy_value v)
 static void yy_need_num(const char *op, yy_value v)
 {
     if (!yy_is_num_kind(v.kind))
-        yy_error("“%s”需要数、整数或字节，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要数、整数或字节，却得到“%s”。", op, yy_type_name(&v));
 }
 
 static void yy_need_int(const char *op, yy_value v)
 {
     if (!yy_is_int_kind(v.kind))
-        yy_error("“%s”需要整数或字节，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要整数或字节，却得到“%s”。", op, yy_type_name(&v));
 }
 
 yy_value yy_add(yy_value a, yy_value b)
@@ -761,7 +778,7 @@ yy_value yy_add(yy_value a, yy_value b)
         yy_release(tb);
         return r;
     }
-    yy_error("“%s”与“%s”不能相加。", yy_type_name(&a), yy_type_name(&b));
+    yy_error_type("“%s”与“%s”不能相加。", yy_type_name(&a), yy_type_name(&b));
     return yy_nil();
 }
 
@@ -790,13 +807,13 @@ yy_value yy_div(yy_value a, yy_value b)
     if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
     {
         if (b.integer == 0)
-            yy_error("除数不能为零。");
+            yy_error_math("除数不能为零。");
         if (a.integer == INT32_MIN && b.integer == -1)
-            yy_error("整数除法溢出。");
+            yy_error_math("整数除法溢出。");
         return yy_int(a.integer / b.integer);
     }
     if (yy_num_as_double(b) == 0.0)
-        yy_error("除数不能为零。");
+        yy_error_math("除数不能为零。");
     return yy_num(yy_num_as_double(a) / yy_num_as_double(b));
 }
 
@@ -807,13 +824,13 @@ yy_value yy_mod(yy_value a, yy_value b)
     if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
     {
         if (b.integer == 0)
-            yy_error("取余的除数不能为零。");
+            yy_error_math("取余的除数不能为零。");
         if (a.integer == INT32_MIN && b.integer == -1)
             return yy_int(0);
         return yy_int(a.integer % b.integer);
     }
     if (yy_num_as_double(b) == 0.0)
-        yy_error("取余的除数不能为零。");
+        yy_error_math("取余的除数不能为零。");
     return yy_num(fmod(yy_num_as_double(a), yy_num_as_double(b)));
 }
 
@@ -866,7 +883,7 @@ static int yy_shift_count(yy_value b)
 {
     yy_need_int("移位", b);
     if (b.integer < 0 || b.integer > 31)
-        yy_error("移位位数必须在 0 到 31 之间，却得到 %d。", (int)b.integer);
+        yy_error_math("移位位数必须在 0 到 31 之间，却得到 %d。", (int)b.integer);
     return (int)b.integer;
 }
 
@@ -960,7 +977,7 @@ yy_value yy_ne(yy_value a, yy_value b)
 static void yy_need_order(yy_value a, yy_value b, int ok)
 {
     if (!ok)
-        yy_error("“%s”与“%s”不能比较大小。", yy_type_name(&a), yy_type_name(&b));
+        yy_error_type("“%s”与“%s”不能比较大小。", yy_type_name(&a), yy_type_name(&b));
 }
 
 yy_value yy_lt(yy_value a, yy_value b)
@@ -1039,7 +1056,7 @@ void yy_arr_push(yy_value arr, yy_value item)
 {
     yy_array *a;
     if (arr.kind != YY_BIAO)
-        yy_error("“追加”需要表，却得到“%s”。", yy_type_name(&arr));
+        yy_error_type("“追加”需要表，却得到“%s”。", yy_type_name(&arr));
     a = arr.array;
     if (a->len == a->cap)
     {
@@ -1062,16 +1079,16 @@ static void yy_arr_set(yy_array *a, int i, yy_value item)
 int yy_arr_count(yy_value v)
 {
     if (v.kind != YY_BIAO)
-        yy_error("遍历需要表，却得到“%s”。", yy_type_name(&v));
+        yy_error_type("遍历需要表，却得到“%s”。", yy_type_name(&v));
     return v.array->len;
 }
 
 yy_value yy_arr_at_int(yy_value v, int i)
 {
     if (v.kind != YY_BIAO)
-        yy_error("取项需要表，却得到“%s”。", yy_type_name(&v));
+        yy_error_type("取项需要表，却得到“%s”。", yy_type_name(&v));
     if (i < 0 || i >= v.array->len)
-        yy_error("第 %d 项超出范围。", i + 1);
+        yy_error_index("第 %d 项超出范围。", i + 1);
     return yy_retain(v.array->items[i]);
 }
 
@@ -1080,7 +1097,7 @@ yy_value yy_arr_at_int(yy_value v, int i)
 static yy_array *yy_map_array(yy_value v, const char *op)
 {
     if (v.kind != YY_BIAO || !v.array || !v.array->is_map)
-        yy_error("“%s”需要映射，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要映射，却得到“%s”。", op, yy_type_name(&v));
     return v.array;
 }
 
@@ -1103,7 +1120,7 @@ yy_value yy_map_get(yy_value v, yy_value key)
     if (i < 0)
     {
         yy_value 文本 = yy_to_text(key);
-        yy_error("映射“%s”中没有键“%s”。", yy_type_name(&v), yy_text_data(文本));
+        yy_error_index("映射“%s”中没有键“%s”。", yy_type_name(&v), yy_text_data(文本));
         yy_release(文本);
         return yy_nil();
     }
@@ -1160,7 +1177,7 @@ yy_value yy_map_values(yy_value v)
 static void yy_need_enum(yy_value v, const char *op)
 {
     if (v.kind != YY_MEI)
-        yy_error("“%s”需要枚举，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要枚举，却得到“%s”。", op, yy_type_name(&v));
 }
 
 yy_value yy_enum_name(yy_value v)
@@ -1204,9 +1221,9 @@ static void yy_check_arity(const char *fname, int argc, int min, int max)
     if (argc < min || argc > max)
     {
         if (min == max)
-            yy_error("函数“%s”需要 %d 个参数，却得到 %d 个。", fname, min, argc);
+            yy_error_call("函数“%s”需要 %d 个参数，却得到 %d 个。", fname, min, argc);
         else
-            yy_error("函数“%s”需要 %d 至 %d 个参数，却得到 %d 个。", fname, min, max, argc);
+            yy_error_call("函数“%s”需要 %d 至 %d 个参数，却得到 %d 个。", fname, min, max, argc);
     }
 }
 
@@ -1217,7 +1234,7 @@ static yy_value yy_b_len(yy_value *a, int n)
         return yy_num(yy_utf8_len(yy_text_data(a[0])));
     if (a[0].kind == YY_BIAO)
         return yy_num(a[0].array->len);
-    yy_error("“长度”需要文或表，却得到“%s”。", yy_type_name(&a[0]));
+    yy_error_type("“长度”需要文或表，却得到“%s”。", yy_type_name(&a[0]));
     return yy_nil();
 }
 
@@ -1237,12 +1254,12 @@ static yy_value yy_b_num(yy_value *a, int n)
     if (yy_is_int_kind(a[0].kind))
         return yy_num((double)a[0].integer);
     if (a[0].kind != YY_WEN)
-        yy_error("“数值”需要文、数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“数值”需要文、数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = strtod(yy_text_data(a[0]), &end);
     while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
         end++;
     if (end == yy_text_data(a[0]) || *end != '\0')
-        yy_error("无法把“%s”解释为数。", yy_text_data(a[0]));
+        yy_error_type("无法把“%s”解释为数。", yy_text_data(a[0]));
     return yy_num(d);
 }
 
@@ -1261,10 +1278,10 @@ static yy_value yy_b_integer(yy_value *a, int n)
     if (a[0].kind == YY_ZIJIE)
         return yy_int(a[0].integer);
     if (a[0].kind != YY_SHU)
-        yy_error("“整数”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“整数”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = a[0].num;
     if (!isfinite(d) || d <= -2147483649.0 || d >= 2147483648.0)
-        yy_error("数值超出整数范围。");
+        yy_error_type("数值超出整数范围。");
     return yy_int((int32_t)d);
 }
 
@@ -1280,18 +1297,18 @@ static yy_value yy_b_byte(yy_value *a, int n)
     {
         double d = a[0].num;
         if (!isfinite(d) || d != floor(d))
-            yy_error("“字节”需要整数值。");
+            yy_error_type("“字节”需要整数值。");
         if (d < 0.0 || d > 255.0)
-            yy_error("字节必须在 0 到 255 之间，却得到 %.0f。", d);
+            yy_error_type("字节必须在 0 到 255 之间，却得到 %.0f。", d);
         值 = (int)d;
     }
     else
     {
-        yy_error("“字节”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“字节”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
         return yy_nil();
     }
     if (值 < 0 || 值 > 255)
-        yy_error("字节必须在 0 到 255 之间，却得到 %d。", 值);
+        yy_error_type("字节必须在 0 到 255 之间，却得到 %d。", 值);
     return yy_byte(值);
 }
 
@@ -1303,10 +1320,10 @@ static int yy_index_arg(const char *fname, yy_value v)
     {
         double d = v.num;
         if (!isfinite(d) || d != floor(d) || d < (double)INT32_MIN || d > (double)INT32_MAX)
-            yy_error("“%s”的序号应为整数。", fname);
+            yy_error_type("“%s”的序号应为整数。", fname);
         return (int)d;
     }
-    yy_error("“%s”的序号应为数、整数或字节。", fname);
+    yy_error_type("“%s”的序号应为数、整数或字节。", fname);
     return 0;
 }
 
@@ -1314,7 +1331,7 @@ static yy_value yy_b_item(yy_value *a, int n)
 {
     yy_check_arity("项", n, 2, 2);
     if (a[0].kind != YY_BIAO)
-        yy_error("“项”需要表，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“项”需要表，却得到“%s”。", yy_type_name(&a[0]));
     return yy_arr_at_int(a[0], yy_index_arg("项", a[1]) - 1);
 }
 
@@ -1323,10 +1340,10 @@ static yy_value yy_b_setitem(yy_value *a, int n)
     int 序号;
     yy_check_arity("置项", n, 3, 3);
     if (a[0].kind != YY_BIAO)
-        yy_error("“置项”需要表，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“置项”需要表，却得到“%s”。", yy_type_name(&a[0]));
     序号 = yy_index_arg("置项", a[1]);
     if (序号 < 1 || 序号 > a[0].array->len)
-        yy_error("第 %d 项超出范围（共 %d 项）。", 序号, a[0].array->len);
+        yy_error_index("第 %d 项超出范围（共 %d 项）。", 序号, a[0].array->len);
     yy_arr_set(a[0].array, 序号 - 1, a[2]);
     return yy_nil();
 }
@@ -1341,7 +1358,7 @@ static yy_value yy_b_push(yy_value *a, int n)
 static double yy_math_arg(const char *fname, yy_value *a)
 {
     if (!yy_is_num_kind(a[0].kind))
-        yy_error("“%s”需要数、整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
+        yy_error_type("“%s”需要数、整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
     return yy_num_as_double(a[0]);
 }
 
@@ -1351,7 +1368,7 @@ static yy_value yy_b_sqrt(yy_value *a, int n)
     yy_check_arity("开方", n, 1, 1);
     x = yy_math_arg("开方", a);
     if (x < 0)
-        yy_error("负数不能开平方。");
+        yy_error_math("负数不能开平方。");
     return yy_num(sqrt(x));
 }
 
@@ -1442,7 +1459,7 @@ static yy_value yy_b_assert(yy_value *a, int n)
 {
     yy_check_arity("断言", n, 1, 1);
     if (!yy_truth(a[0]))
-        yy_error("断言失败。");
+        yy_error_assert("断言失败。");
     return yy_nil();
 }
 
@@ -1482,7 +1499,7 @@ yy_value yy_call(const char *name, yy_value *args, int argc)
             return yy_builtins[i].fn(args, argc);
         }
     }
-    yy_error("没有名为“%s”的函数。", name);
+    yy_error_call("没有名为“%s”的函数。", name);
     return yy_nil();
 }
 
