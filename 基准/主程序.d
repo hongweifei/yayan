@@ -23,10 +23,16 @@ struct 样本结果
     double 最大;
 }
 
+struct 基线项
+{
+    double 中位数;
+    double 最小;
+}
+
 struct 基线数据
 {
     double 倍数 = 1.5;
-    double[string] 样本;
+    基线项[string] 样本;
 }
 
 int main(string[] 参数)
@@ -181,7 +187,7 @@ void 写基线(string 路径, 样本结果[] 结果表, double 倍数)
 {
     string 内容 = "倍数\t" ~ 倍数.to!string ~ "\n";
     foreach (项; 结果表)
-        内容 ~= 项.名称 ~ "\t" ~ 项.中位数.to!string ~ "\n";
+        内容 ~= 项.名称 ~ "\t" ~ 项.中位数.to!string ~ "\t" ~ 项.最小.to!string ~ "\n";
     write(路径, 内容);
 }
 
@@ -198,8 +204,8 @@ void 写基线(string 路径, 样本结果[] 结果表, double 倍数)
             continue;
         if (部分[0] == "倍数")
             数据.倍数 = to!double(部分[1]);
-        else
-            数据.样本[部分[0]] = to!double(部分[1]);
+        else if (部分.length >= 3)
+            数据.样本[部分[0]] = 基线项(to!double(部分[1]), to!double(部分[2]));
     }
     return 数据;
 }
@@ -209,23 +215,23 @@ bool 检查基线(基线数据 基线, 样本结果[] 结果表, double 倍数)
     bool 通过 = true;
     foreach (项; 结果表)
     {
-        auto 基线值 = 项.名称 in 基线.样本;
-        if (基线值 is null)
+        auto 基线记录 = 项.名称 in 基线.样本;
+        if (基线记录 is null)
         {
             stderr.writeln("基线缺少样本：", 项.名称);
             通过 = false;
             continue;
         }
-        const 上限 = *基线值 * 倍数;
-        if (项.中位数 > 上限)
+        const 上限 = 基线记录.最小 * 倍数;
+        if (项.最小 > 上限)
         {
-            stderr.writeln("性能回退：", 项.名称, " 中位数 ",
-                项.中位数, " ms，上限 ", 上限, " ms。");
+            stderr.writeln("性能回退：", 项.名称, " 最小值 ",
+                项.最小, " ms，上限 ", 上限, " ms。");
             通过 = false;
         }
         else
         {
-            writeln("通过：", 项.名称, " 中位数 ", 项.中位数,
+            writeln("通过：", 项.名称, " 最小值 ", 项.最小,
                 " ms，上限 ", 上限, " ms。");
         }
     }
