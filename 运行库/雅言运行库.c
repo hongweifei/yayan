@@ -42,7 +42,7 @@ struct yy_obj
     int rc;
     int kind;
     int gc_internal;
-    int gc_mark;
+    unsigned gc_gen;
     yy_obj *prev_all;
     yy_obj *next_all;
 };
@@ -105,6 +105,7 @@ static size_t yy_global_cap = 0;
 static int yy_collecting = 0;
 static int yy_gc_pause = 0;
 static size_t yy_cycle_hints = 0;
+static unsigned yy_gc_generation = 0;
 static int yy_inited = 0;
 static long yy_live_arrays = 0;
 static long yy_live_strings = 0;
@@ -346,7 +347,7 @@ static yy_value yy_text_new(size_t n)
     p->h.rc = 1;
     p->h.kind = YY_WEN;
     p->h.gc_internal = 0;
-    p->h.gc_mark = 0;
+    p->h.gc_gen = 0;
     p->h.prev_all = NULL;
     p->h.next_all = NULL;
     p->cap = n;
@@ -393,6 +394,21 @@ static yy_value yy_retain(yy_value v)
     return v;
 }
 
+/* 表项引用同时登记内部边，收集器据此区分外部根与表内引用。 */
+static void yy_slot_retain(yy_value v)
+{
+    yy_retain(v);
+    if (v.kind == YY_BIAO && v.array)
+        v.array->h.gc_internal++;
+}
+
+static void yy_slot_release(yy_value v)
+{
+    if (v.kind == YY_BIAO && v.array && v.array->h.gc_internal > 0)
+        v.array->h.gc_internal--;
+    yy_release(v);
+}
+
 static void yy_destroy(yy_obj *o)
 {
     if (!o)
@@ -415,7 +431,7 @@ static void yy_destroy(yy_obj *o)
             a->h.next_all->prev_all = a->h.prev_all;
         yy_gc_pause++;
         for (i = 0; i < a->len; i++)
-            yy_release(a->items[i]);
+            yy_slot_release(a->items[i]);
         yy_gc_pause--;
         free(a->map_slots);
         free(a->items);
@@ -523,9 +539,9 @@ void yy_register_global(yy_value *slot)
 static void yy_mark_array(yy_array *a)
 {
     int i;
-    if (!a || a->h.gc_mark)
+    if (!a || a->h.gc_gen == yy_gc_generation)
         return;
-    a->h.gc_mark = 1;
+    a->h.gc_gen = yy_gc_generation;
     for (i = 0; i < a->len; i++)
     {
         yy_value item = a->items[i];
@@ -534,6 +550,8 @@ static void yy_mark_array(yy_array *a)
     }
 }
 
+/* 收集器用代数标记代替清零：每轮换一个新的标记值，
+ * 内部边计数在表项写入时增量维护，收集只做根标记与清扫。 */
 static void yy_collect_cycles(void)
 {
     yy_array *a;
@@ -544,20 +562,12 @@ static void yy_collect_cycles(void)
         return;
     yy_collecting = 1;
 
-    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+    yy_gc_generation++;
+    if (yy_gc_generation == 0)
     {
-        a->h.gc_internal = 0;
-        a->h.gc_mark = 0;
-    }
-
-    for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
-    {
-        for (i = 0; i < a->len; i++)
-        {
-            yy_value item = a->items[i];
-            if (item.kind == YY_BIAO && item.array)
-                item.array->h.gc_internal++;
-        }
+        for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
+            a->h.gc_gen = 0;
+        yy_gc_generation = 1;
     }
 
     for (a = yy_arrays; a; a = (yy_array *)a->h.next_all)
@@ -570,14 +580,18 @@ static void yy_collect_cycles(void)
     while (a)
     {
         next = (yy_array *)a->h.next_all;
-        if (!a->h.gc_mark)
+        if (a->h.gc_gen != yy_gc_generation)
         {
             for (i = 0; i < a->len; i++)
             {
                 yy_value item = a->items[i];
                 if (item.kind == YY_BIAO && item.array)
                 {
-                    if (item.array->h.gc_mark && item.array->h.rc > 0)
+                    if (item.array->h.gc_gen != yy_gc_generation)
+                        continue;
+                    if (item.array->h.gc_internal > 0)
+                        item.array->h.gc_internal--;
+                    if (item.array->h.rc > 0)
                         item.array->h.rc--;
                 }
                 else
@@ -1218,7 +1232,7 @@ yy_value yy_arr_new(void)
     a->h.rc = 1;
     a->h.kind = YY_BIAO;
     a->h.gc_internal = 0;
-    a->h.gc_mark = 0;
+    a->h.gc_gen = 0;
     a->h.prev_all = NULL;
     a->h.next_all = (yy_obj *)yy_arrays;
     if (yy_arrays)
@@ -1266,14 +1280,14 @@ void yy_arr_push(yy_value arr, yy_value item)
         if (!a->items)
             yy_alloc_fail();
     }
-    yy_retain(item);
+    yy_slot_retain(item);
     a->items[a->len++] = item;
 }
 
 static void yy_arr_set(yy_array *a, int i, yy_value item)
 {
-    yy_retain(item);
-    yy_release(a->items[i]);
+    yy_slot_retain(item);
+    yy_slot_release(a->items[i]);
     a->items[i] = item;
 }
 
