@@ -68,6 +68,8 @@ private string 英文诊断原文(string 说明)
         case "函数调用缺少右括号。": return "The function call is missing its closing parenthesis.";
         case "“表”之后应写冒号。": return "A table literal must be followed by a colon.";
         case "“以”字句应在受事之后写谓语函数名，例如“以‘、’连接文本列”。": return "A “with … call …” expression must write a predicate function after its object, as in “with ‘,’ join text”.";
+        case "“以”字句应先写受事，再写“求”与谓语函数名。": return "A “with … call …” expression must write its object first, then “call” and the predicate function.";
+        case "“求”之后应写受事，例如“求五的平方”；零参数函数直接写函数名。": return "Write the object after “call”, as in “call 5 of square”; a function without parameters is written by its name alone.";
         case "分支之后应写句号或分号收束。": return "A branch must be closed with a period or semicolon.";
         case "分支缺少收组标点。": return "A branch is missing its closing punctuation.";
         case "分支应以句号或分号收束。": return "A branch must be closed with a period or semicolon.";
@@ -113,6 +115,8 @@ private string 英文诊断原文(string 说明)
         return "The name \"" ~ m[1] ~ "\" is declared more than once in the same scope.";
     if (auto m = 说明.matchFirst(r"^名称“(.+)”与已定义的函数同名。$"))
         return "The name \"" ~ m[1] ~ "\" is already used by a function.";
+    if (auto m = 说明.matchFirst(r"^名称“(.+)”与内置函数同名。$"))
+        return "The name \"" ~ m[1] ~ "\" is already used by a built-in function.";
     if (auto m = 说明.matchFirst(r"^函数“(.+)”已经定义。$"))
         return "The function \"" ~ m[1] ~ "\" is already defined.";
     if (auto m = 说明.matchFirst(r"^函数名“(.+)”与内置函数冲突。$"))
@@ -155,8 +159,6 @@ private string 英文诊断原文(string 说明)
         return "An expression cannot start with \"" ~ m[1] ~ "\".";
     if (auto m = 说明.matchFirst(r"^函数“(.+)”应写成“(.+)（……）”。$"))
         return "The function \"" ~ m[1] ~ "\" must be written \"" ~ m[2] ~ "(…)\".";
-    if (auto m = 说明.matchFirst(r"^函数“(.+)”应写成“以……求(.+)”“……的(.+)”或“求(.+)”。$"))
-        return "The function \"" ~ m[1] ~ "\" must be called with “call …”, “… of …”, or “call " ~ m[1] ~ "”.";
     if (auto m = 说明.matchFirst(r"^篇章连接词“(.+)”之后应写逗号。$"))
         return "The discourse connective \"" ~ m[1] ~ "\" must be followed by a comma.";
     if (auto m = 说明.matchFirst(r"^未知的日文比较词“(.+)”。$"))
