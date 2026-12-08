@@ -93,6 +93,7 @@ mixin template 词流状态()
         return 词.init;
     }
 
+    /// 判断一个词能否作为逗号之后的语句开头。“设”与“令”是英文 let、set 的规范键。
     protected bool 是语句开头(词 w)
     {
         if (w.类 != 词类.关键字)
