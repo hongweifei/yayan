@@ -67,7 +67,7 @@ private string 英文诊断原文(string 说明)
         case "这里应为一个表达式。": return "An expression is required here.";
         case "函数调用缺少右括号。": return "The function call is missing its closing parenthesis.";
         case "“表”之后应写冒号。": return "A table literal must be followed by a colon.";
-        case "“以”字句应以“求”引出函数名。": return "A “with … call …” expression must use “call” before the function name.";
+        case "“以”字句应在受事之后写谓语函数名，例如“以‘、’连接文本列”。": return "A “with … call …” expression must write a predicate function after its object, as in “with ‘,’ join text”.";
         case "分支之后应写句号或分号收束。": return "A branch must be closed with a period or semicolon.";
         case "分支缺少收组标点。": return "A branch is missing its closing punctuation.";
         case "分支应以句号或分号收束。": return "A branch must be closed with a period or semicolon.";
