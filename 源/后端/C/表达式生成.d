@@ -354,6 +354,7 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
         switch (n.名)
         {
             case "加": 调 = "yy_add"; break;
+            case "加入": 调 = "yy_join"; break;
             case "减": 调 = "yy_sub"; break;
             case "乘": 调 = "yy_mul"; break;
             case "除": 调 = "yy_div"; break;

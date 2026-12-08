@@ -15,6 +15,7 @@ mixin template 表达式检查()
         switch (运算)
         {
             case "加":
+            case "加入":
             case "减":
             case "乘":
             case "除":
@@ -51,6 +52,7 @@ mixin template 表达式检查()
         switch (运算)
         {
             case "加":
+            case "加入":
             case "减":
             case "乘":
             case "除":
@@ -231,6 +233,7 @@ mixin template 表达式检查()
         }
         switch (n.名)
         {
+            case "加入":
             case "加":
                 if (是表类型(左) || 是表类型(右) || 左 == 文类型 || 右 == 文类型)
                     return 文类型;

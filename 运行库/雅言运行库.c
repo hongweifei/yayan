@@ -263,6 +263,8 @@ static void yy_destroy(yy_obj *o);
 static void yy_collect_cycles(void);
 static size_t yy_gc_hint_limit(void);
 yy_value yy_add(yy_value a, yy_value b);
+yy_value yy_join(yy_value a, yy_value b);
+void yy_arr_push(yy_value arr, yy_value item);
 
 /* ===== 诊断与调用栈 ===== */
 void yy_set_location(const char *file, int line, int column)
@@ -1869,6 +1871,17 @@ yy_value yy_add(yy_value a, yy_value b)
     }
     yy_error_type("“%s”与“%s”不能相加。", yy_type_name(&a), yy_type_name(&b));
     return yy_nil();
+}
+
+yy_value yy_join(yy_value a, yy_value b)
+{
+    if (a.kind == YY_BIAO && a.array && !a.array->is_map &&
+        (!a.array->record_name || a.array->record_name[0] == '\0'))
+    {
+        yy_arr_push(a, b);
+        return yy_retain(a);
+    }
+    return yy_add(a, b);
 }
 
 yy_value yy_sub(yy_value a, yy_value b)
