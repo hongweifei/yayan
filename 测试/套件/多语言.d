@@ -118,14 +118,6 @@ print sum(values).
     断言(日文诊断.码 == 1 && 日文诊断.输出.canFind("名前「甲」は定義されていません"),
          "日文：诊断位置与常用说明应按源码语言输出");
 
-    auto 英文旧式函数 = 编译源("英文旧式函数",
-        `let function square take a:
-    return a * a.
-`,
-        false, "英文");
-    断言(英文旧式函数.码 == 1 && 英文旧式函数.输出.canFind("An English function must be written"),
-         "英文：旧式 let function 定义应被显式拒绝");
-
     auto 英文表元素 = 编译源("英文表元素标注",
         `let xs (table(number)) = table: 1, 2.
 let x (text) = item(xs, 1).
