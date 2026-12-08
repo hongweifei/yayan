@@ -101,6 +101,24 @@ double 解析整数(dstring 文)
     return 总计 + 段 + 当前;
 }
 
+/// 解析只由数字用字组成的整数，保持六十四位精度。
+ulong 解析纯整数(dstring 文)
+{
+    ulong 值;
+    if (文.length == 0)
+        throw new Exception("缺少数字。");
+    foreach (dchar c; 文)
+    {
+        int d = 数字值(c);
+        if (d < 0)
+            throw new Exception("数字中含有单位用字。");
+        if (值 > (ulong.max - cast(ulong)d) / 10)
+            throw new Exception("整数超出六十四位范围。");
+        值 = 值 * 10 + cast(ulong)d;
+    }
+    return 值;
+}
+
 /// 解析完整的中文数字写法，允许“点”引出小数部分。
 double 解析中文数(string 文)
 {

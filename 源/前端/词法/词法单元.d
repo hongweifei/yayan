@@ -18,6 +18,9 @@ struct 词
     string 文;
     string 键;
     double 值;
+    /// 整数常量的精确位模式。小数或超出六十四位的数值保持为假。
+    ulong 整数值;
+    bool 有整数值;
     int 行;
     int 列;
     size_t 起;

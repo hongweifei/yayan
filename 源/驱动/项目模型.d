@@ -22,6 +22,18 @@ struct 依赖包
     string[] 公开模块;
 }
 
+/// 项目清单中的裸机配置。路径在读取项目后解析为绝对路径。
+struct 裸机配置
+{
+    string 启动文件;
+    string 平台文件;
+    string 链接文件;
+    string 引导文件;
+    string[] C源文件;
+    string[] 汇编源文件;
+    string 堆兆字节;
+}
+
 /// 项目清单解析后的路径、配置与完整依赖图。所有路径均为绝对路径。
 struct 项目配置
 {
@@ -34,6 +46,7 @@ struct 项目配置
     string 输出;
     string 测试入口;
     string 构建目录;
+    裸机配置 裸机;
     string 语言 = "中文";
     string[] 模块路径;
     依赖声明[] 直接依赖;

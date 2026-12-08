@@ -113,7 +113,9 @@ enum
     YY_WEN,
     YY_ZHENWEI,
     YY_BIAO,
-    YY_MEI
+    YY_MEI,
+    YY_CHANG,
+    YY_DIZHI
 };
 
 struct yy_obj
@@ -153,6 +155,7 @@ struct yy_value
     int kind;
     double num;
     int32_t integer;
+    uint64_t wide;
     const char *text;
     yy_obj *owner;
     int boolean;
@@ -554,6 +557,8 @@ static const char *yy_type_name(const yy_value *v)
         case YY_SHU: return "数";
         case YY_ZHENG: return "整数";
         case YY_ZIJIE: return "字节";
+        case YY_CHANG: return "长整数";
+        case YY_DIZHI: return "地址";
         case YY_WEN: return "文";
         case YY_ZHENWEI: return "真伪";
         case YY_MEI: return v->enum_name && v->enum_name[0] ? v->enum_name : "枚举";
@@ -617,14 +622,28 @@ static int yy_is_int_kind(int kind)
     return kind == YY_ZHENG || kind == YY_ZIJIE;
 }
 
+static int yy_is_wide_kind(int kind)
+{
+    return kind == YY_CHANG || kind == YY_DIZHI;
+}
+
+static int yy_is_integer_kind(int kind)
+{
+    return yy_is_int_kind(kind) || yy_is_wide_kind(kind);
+}
+
 static int yy_is_num_kind(int kind)
 {
-    return kind == YY_SHU || yy_is_int_kind(kind);
+    return kind == YY_SHU || yy_is_integer_kind(kind);
 }
 
 static double yy_num_as_double(yy_value v)
 {
-    return v.kind == YY_SHU ? v.num : (double)v.integer;
+    if (v.kind == YY_SHU)
+        return v.num;
+    if (yy_is_wide_kind(v.kind))
+        return (double)v.wide;
+    return (double)v.integer;
 }
 
 /* 仅在 yy_need_int 通过后调用。整数与字节的值都保存在 integer 字段。 */
@@ -633,11 +652,48 @@ static int32_t yy_int_value(yy_value v)
     return v.integer;
 }
 
-/* 数上下文把整数与字节转换为浮点数；其他种类保持原样，交由后续运算检查。 */
+int32_t yy_get_int(yy_value v)
+{
+    if (!yy_is_int_kind(v.kind))
+        yy_error_type("需要整数或字节，却得到“%s”。", yy_type_name(&v));
+    return v.integer;
+}
+
+int yy_get_byte(yy_value v)
+{
+    if (v.kind != YY_ZIJIE)
+        yy_error_type("需要字节，却得到“%s”。", yy_type_name(&v));
+    return (int)v.integer;
+}
+
+int64_t yy_get_long(yy_value v)
+{
+    if (v.kind != YY_CHANG)
+        yy_error_type("需要长整数，却得到“%s”。", yy_type_name(&v));
+    return (int64_t)v.wide;
+}
+
+uint64_t yy_get_address(yy_value v)
+{
+    if (v.kind != YY_DIZHI)
+        yy_error_type("需要地址，却得到“%s”。", yy_type_name(&v));
+    return v.wide;
+}
+
+double yy_get_num(yy_value v)
+{
+    if (!yy_is_num_kind(v.kind))
+        yy_error_type("需要数、整数、长整数或字节，却得到“%s”。", yy_type_name(&v));
+    return yy_num_as_double(v);
+}
+
+/* 数上下文把整数、长整数与字节转换为浮点数；其他种类保持原样，交由后续运算检查。 */
 yy_value yy_num_value(yy_value v)
 {
     if (v.kind == YY_ZHENG || v.kind == YY_ZIJIE)
         return yy_num((double)v.integer);
+    if (v.kind == YY_CHANG || v.kind == YY_DIZHI)
+        return yy_num((double)v.wide);
     return v;
 }
 
@@ -646,6 +702,22 @@ yy_value yy_int(int32_t n)
     yy_value v = yy_nil();
     v.kind = YY_ZHENG;
     v.integer = n;
+    return v;
+}
+
+yy_value yy_long(int64_t n)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_CHANG;
+    v.wide = (uint64_t)n;
+    return v;
+}
+
+yy_value yy_address(uint64_t n)
+{
+    yy_value v = yy_nil();
+    v.kind = YY_DIZHI;
+    v.wide = n;
     return v;
 }
 
@@ -1418,6 +1490,18 @@ static size_t yy_format_int(int n, char *buf, size_t cap)
     return 长度 > 0 && (size_t)长度 < cap ? (size_t)长度 : 0;
 }
 
+static size_t yy_format_long(int64_t n, char *buf, size_t cap)
+{
+    int 长度 = snprintf(buf, cap, "%lld", (long long)n);
+    return 长度 > 0 && (size_t)长度 < cap ? (size_t)长度 : 0;
+}
+
+static size_t yy_format_address(uint64_t n, char *buf, size_t cap)
+{
+    int 长度 = snprintf(buf, cap, "%llu", (unsigned long long)n);
+    return 长度 > 0 && (size_t)长度 < cap ? (size_t)长度 : 0;
+}
+
 static yy_value yy_num_text(double n)
 {
     char buf[64];
@@ -1442,6 +1526,20 @@ static yy_value yy_to_text(yy_value v)
         {
             char buf[32];
             size_t 长度 = yy_format_int((int)v.integer, buf, sizeof buf);
+            buf[长度] = '\0';
+            return yy_text(buf);
+        }
+        case YY_CHANG:
+        {
+            char buf[32];
+            size_t 长度 = yy_format_long((int64_t)v.wide, buf, sizeof buf);
+            buf[长度] = '\0';
+            return yy_text(buf);
+        }
+        case YY_DIZHI:
+        {
+            char buf[32];
+            size_t 长度 = yy_format_address(v.wide, buf, sizeof buf);
             buf[长度] = '\0';
             return yy_text(buf);
         }
@@ -1687,6 +1785,8 @@ int yy_truth(yy_value v)
         case YY_SHU: return v.num != 0.0;
         case YY_ZHENG:
         case YY_ZIJIE: return v.integer != 0;
+        case YY_CHANG:
+        case YY_DIZHI: return v.wide != 0;
         case YY_WEN: return yy_text_data(v)[0] != '\0';
         case YY_ZHENWEI: return v.boolean;
         case YY_MEI: return 1;
@@ -1698,24 +1798,65 @@ int yy_truth(yy_value v)
 /* ===== 运算 ===== */
 static void yy_need_num(const char *op, yy_value v)
 {
-    if (!yy_is_num_kind(v.kind))
-        yy_error_type("“%s”需要数、整数或字节，却得到“%s”。", op, yy_type_name(&v));
+    if (!yy_is_num_kind(v.kind) || v.kind == YY_DIZHI)
+        yy_error_type("“%s”需要数、整数、长整数或字节，却得到“%s”。", op, yy_type_name(&v));
 }
 
 static void yy_need_int(const char *op, yy_value v)
 {
-    if (!yy_is_int_kind(v.kind))
-        yy_error_type("“%s”需要整数或字节，却得到“%s”。", op, yy_type_name(&v));
+    if (!yy_is_integer_kind(v.kind))
+        yy_error_type("“%s”需要整数、长整数、地址或字节，却得到“%s”。", op, yy_type_name(&v));
+}
+
+static void yy_need_arith(const char *op, yy_value v)
+{
+    if (!yy_is_num_kind(v.kind) && v.kind != YY_DIZHI)
+        yy_error_type("“%s”需要数、整数、长整数、地址或字节，却得到“%s”。", op, yy_type_name(&v));
+}
+
+static int yy_has_wide(yy_value a, yy_value b)
+{
+    return yy_is_wide_kind(a.kind) || yy_is_wide_kind(b.kind);
+}
+
+static int yy_has_address(yy_value a, yy_value b)
+{
+    return a.kind == YY_DIZHI || b.kind == YY_DIZHI;
+}
+
+static uint64_t yy_integer_as_u64(yy_value v)
+{
+    if (v.kind == YY_DIZHI || v.kind == YY_CHANG)
+        return v.wide;
+    if (v.kind == YY_ZIJIE)
+        return (uint64_t)(uint32_t)v.integer;
+    return (uint64_t)(int64_t)v.integer;
+}
+
+static int64_t yy_integer_as_i64(yy_value v)
+{
+    if (v.kind == YY_DIZHI || v.kind == YY_CHANG)
+        return (int64_t)v.wide;
+    return (int64_t)v.integer;
+}
+
+static yy_value yy_wide_result(yy_value a, yy_value b, uint64_t 结果)
+{
+    if (yy_has_address(a, b))
+        return yy_address(结果);
+    return yy_long((int64_t)结果);
 }
 
 yy_value yy_add(yy_value a, yy_value b)
 {
-    if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
+    if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
     {
-        if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
-            return yy_int(yy_i32_from_i64((int64_t)a.integer + b.integer));
-        return yy_num(yy_num_as_double(a) + yy_num_as_double(b));
+        if (yy_has_wide(a, b))
+            return yy_wide_result(a, b, yy_integer_as_u64(a) + yy_integer_as_u64(b));
+        return yy_int(yy_i32_from_i64((int64_t)a.integer + b.integer));
     }
+    if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
+        return yy_num(yy_num_as_double(a) + yy_num_as_double(b));
     if (a.kind == YY_WEN || b.kind == YY_WEN || a.kind == YY_BIAO || b.kind == YY_BIAO ||
         a.kind == YY_MEI || b.kind == YY_MEI)
     {
@@ -1732,28 +1873,65 @@ yy_value yy_add(yy_value a, yy_value b)
 
 yy_value yy_sub(yy_value a, yy_value b)
 {
-    yy_need_num("减", a);
-    yy_need_num("减", b);
-    if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
+    yy_need_arith("减", a);
+    yy_need_arith("减", b);
+    if (yy_has_address(a, b))
+    {
+        if (a.kind == YY_DIZHI && b.kind == YY_DIZHI)
+            return yy_long((int64_t)(a.wide - b.wide));
+        if (a.kind == YY_DIZHI && yy_is_integer_kind(b.kind))
+            return yy_address(a.wide - yy_integer_as_u64(b));
+        yy_error_type("“地址”不能作为减法的右操作数。");
+        return yy_nil();
+    }
+    if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+    {
+        if (yy_has_wide(a, b))
+            return yy_long((int64_t)(yy_integer_as_u64(a) - yy_integer_as_u64(b)));
         return yy_int(yy_i32_from_i64((int64_t)a.integer - b.integer));
+    }
     return yy_num(yy_num_as_double(a) - yy_num_as_double(b));
 }
 
 yy_value yy_mul(yy_value a, yy_value b)
 {
-    yy_need_num("乘", a);
-    yy_need_num("乘", b);
-    if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
+    yy_need_arith("乘", a);
+    yy_need_arith("乘", b);
+    if (yy_has_address(a, b))
+    {
+        yy_error_type("地址不能参与乘法。");
+        return yy_nil();
+    }
+    if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+    {
+        if (yy_has_wide(a, b))
+            return yy_long((int64_t)(yy_integer_as_u64(a) * yy_integer_as_u64(b)));
         return yy_int(yy_i32_from_i64((int64_t)a.integer * b.integer));
+    }
     return yy_num(yy_num_as_double(a) * yy_num_as_double(b));
 }
 
 yy_value yy_div(yy_value a, yy_value b)
 {
-    yy_need_num("除", a);
-    yy_need_num("除", b);
-    if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
+    yy_need_arith("除", a);
+    yy_need_arith("除", b);
+    if (yy_has_address(a, b))
     {
+        yy_error_type("地址不能参与除法。");
+        return yy_nil();
+    }
+    if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+    {
+        if (yy_has_wide(a, b))
+        {
+            int64_t x = yy_integer_as_i64(a);
+            int64_t y = yy_integer_as_i64(b);
+            if (y == 0)
+                yy_error_math("除数不能为零。");
+            if (x == INT64_MIN && y == -1)
+                yy_error_math("长整数除法溢出。");
+            return yy_long(x / y);
+        }
         if (b.integer == 0)
             yy_error_math("除数不能为零。");
         if (a.integer == INT32_MIN && b.integer == -1)
@@ -1767,10 +1945,25 @@ yy_value yy_div(yy_value a, yy_value b)
 
 yy_value yy_mod(yy_value a, yy_value b)
 {
-    yy_need_num("余", a);
-    yy_need_num("余", b);
-    if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
+    yy_need_arith("余", a);
+    yy_need_arith("余", b);
+    if (yy_has_address(a, b))
     {
+        yy_error_type("地址不能参与取余。");
+        return yy_nil();
+    }
+    if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+    {
+        if (yy_has_wide(a, b))
+        {
+            int64_t x = yy_integer_as_i64(a);
+            int64_t y = yy_integer_as_i64(b);
+            if (y == 0)
+                yy_error_math("取余的除数不能为零。");
+            if (x == INT64_MIN && y == -1)
+                return yy_long(0);
+            return yy_long(x % y);
+        }
         if (b.integer == 0)
             yy_error_math("取余的除数不能为零。");
         if (a.integer == INT32_MIN && b.integer == -1)
@@ -1792,6 +1985,8 @@ yy_value yy_pow(yy_value a, yy_value b)
 yy_value yy_neg(yy_value a)
 {
     yy_need_num("负", a);
+    if (a.kind == YY_CHANG)
+        return yy_long((int64_t)(0 - a.wide));
     if (yy_is_int_kind(a.kind))
         return yy_int(yy_i32_from_i64(-(int64_t)a.integer));
     return yy_num(-a.num);
@@ -1800,6 +1995,10 @@ yy_value yy_neg(yy_value a)
 yy_value yy_bit_not(yy_value a)
 {
     yy_need_int("取反", a);
+    if (a.kind == YY_DIZHI)
+        return yy_address(~a.wide);
+    if (a.kind == YY_CHANG)
+        return yy_long((int64_t)~a.wide);
     return yy_int(yy_i32_from_u32(~yy_u32_from_i32(yy_int_value(a))));
 }
 
@@ -1807,6 +2006,8 @@ yy_value yy_bit_and(yy_value a, yy_value b)
 {
     yy_need_int("按位与", a);
     yy_need_int("按位与", b);
+    if (yy_has_wide(a, b))
+        return yy_wide_result(a, b, yy_integer_as_u64(a) & yy_integer_as_u64(b));
     return yy_int(yy_i32_from_u32(yy_u32_from_i32(yy_int_value(a)) &
         yy_u32_from_i32(yy_int_value(b))));
 }
@@ -1815,6 +2016,8 @@ yy_value yy_bit_or(yy_value a, yy_value b)
 {
     yy_need_int("按位或", a);
     yy_need_int("按位或", b);
+    if (yy_has_wide(a, b))
+        return yy_wide_result(a, b, yy_integer_as_u64(a) | yy_integer_as_u64(b));
     return yy_int(yy_i32_from_u32(yy_u32_from_i32(yy_int_value(a)) |
         yy_u32_from_i32(yy_int_value(b))));
 }
@@ -1823,38 +2026,60 @@ yy_value yy_bit_xor(yy_value a, yy_value b)
 {
     yy_need_int("按位异或", a);
     yy_need_int("按位异或", b);
+    if (yy_has_wide(a, b))
+        return yy_wide_result(a, b, yy_integer_as_u64(a) ^ yy_integer_as_u64(b));
     return yy_int(yy_i32_from_u32(yy_u32_from_i32(yy_int_value(a)) ^
         yy_u32_from_i32(yy_int_value(b))));
 }
 
 static int yy_shift_count(yy_value b)
 {
+    int64_t n;
     yy_need_int("移位", b);
-    if (b.integer < 0 || b.integer > 31)
-        yy_error_math("移位位数必须在 0 到 31 之间，却得到 %d。", (int)b.integer);
-    return (int)b.integer;
+    if (b.kind == YY_DIZHI)
+        yy_error_type("移位位数不能是地址。");
+    n = yy_integer_as_i64(b);
+    if (n < 0 || n > 63)
+        yy_error_math("移位位数必须在 0 到 63 之间，却得到 %lld。", (long long)n);
+    return (int)n;
 }
 
 yy_value yy_shift_left(yy_value a, yy_value b)
 {
     int n;
     yy_need_int("左移", a);
+    if (a.kind == YY_DIZHI)
+        yy_error_type("地址不能参与移位。");
     n = yy_shift_count(b);
+    if (a.kind == YY_CHANG)
+    {
+        if (n > 63)
+            yy_error_math("长整数移位位数必须在 0 到 63 之间。");
+        return yy_long((int64_t)(a.wide << n));
+    }
+    if (n > 31)
+        yy_error_math("整数移位位数必须在 0 到 31 之间。");
     return yy_int(yy_i32_from_u32(yy_u32_from_i32(yy_int_value(a)) << n));
 }
 
 yy_value yy_shift_right(yy_value a, yy_value b)
 {
     int n;
-    int32_t x;
-    uint32_t u;
     yy_need_int("右移", a);
+    if (a.kind == YY_DIZHI)
+        yy_error_type("地址不能参与移位。");
     n = yy_shift_count(b);
-    x = yy_int_value(a);
-    u = yy_u32_from_i32(x);
-    if (x >= 0)
-        return yy_int(yy_i32_from_u32(u >> n));
-    return yy_int(yy_i32_from_u32(~(~u >> n)));
+    if (a.kind == YY_CHANG)
+        return yy_long((int64_t)a.wide >> n);
+    if (n > 31)
+        yy_error_math("整数移位位数必须在 0 到 31 之间。");
+    {
+        int32_t x = yy_int_value(a);
+        uint32_t u = yy_u32_from_i32(x);
+        if (x >= 0)
+            return yy_int(yy_i32_from_u32(u >> n));
+        return yy_int(yy_i32_from_u32(~(~u >> n)));
+    }
 }
 
 yy_value yy_not(yy_value a)
@@ -1862,22 +2087,43 @@ yy_value yy_not(yy_value a)
     return yy_bool(!yy_truth(a));
 }
 
+static int yy_cmp_integer(yy_value a, yy_value b)
+{
+    if (yy_has_address(a, b))
+    {
+        uint64_t x = yy_integer_as_u64(a);
+        uint64_t y = yy_integer_as_u64(b);
+        if (x < y) return -1;
+        if (x > y) return 1;
+        return 0;
+    }
+    if (yy_has_wide(a, b))
+    {
+        int64_t x = yy_integer_as_i64(a);
+        int64_t y = yy_integer_as_i64(b);
+        if (x < y) return -1;
+        if (x > y) return 1;
+        return 0;
+    }
+    if (a.integer < b.integer) return -1;
+    if (a.integer > b.integer) return 1;
+    return 0;
+}
+
 static int yy_cmp(yy_value a, yy_value b, int *ok)
 {
     *ok = 1;
     if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
     {
-        if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
+        if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+            return yy_cmp_integer(a, b);
         {
-            if (a.integer < b.integer) return -1;
-            if (a.integer > b.integer) return 1;
+            double x = yy_num_as_double(a);
+            double y = yy_num_as_double(b);
+            if (x < y) return -1;
+            if (x > y) return 1;
             return 0;
         }
-        double x = yy_num_as_double(a);
-        double y = yy_num_as_double(b);
-        if (x < y) return -1;
-        if (x > y) return 1;
-        return 0;
     }
     if (a.kind == YY_WEN && b.kind == YY_WEN)
     {
@@ -1894,8 +2140,8 @@ yy_value yy_eq(yy_value a, yy_value b)
 {
     if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
     {
-        if (yy_is_int_kind(a.kind) && yy_is_int_kind(b.kind))
-            return yy_bool(a.integer == b.integer);
+        if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
+            return yy_bool(yy_cmp_integer(a, b) == 0);
         return yy_bool(yy_num_as_double(a) == yy_num_as_double(b));
     }
     if (a.kind != b.kind)
@@ -2299,10 +2545,10 @@ static yy_value yy_b_num(yy_value *a, int n)
     yy_check_arity("数值", n, 1, 1);
     if (a[0].kind == YY_SHU)
         return a[0];
-    if (yy_is_int_kind(a[0].kind))
-        return yy_num((double)a[0].integer);
+    if (yy_is_integer_kind(a[0].kind) && a[0].kind != YY_DIZHI)
+        return yy_num(yy_num_as_double(a[0]));
     if (a[0].kind != YY_WEN)
-        yy_error_type("“数值”需要文、数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“数值”需要文、数、整数、长整数或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = strtod(yy_text_data(a[0]), &end);
     while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
         end++;
@@ -2325,12 +2571,53 @@ static yy_value yy_b_integer(yy_value *a, int n)
         return a[0];
     if (a[0].kind == YY_ZIJIE)
         return yy_int(a[0].integer);
+    if (a[0].kind == YY_CHANG || a[0].kind == YY_DIZHI)
+    {
+        int64_t x = (int64_t)a[0].wide;
+        if (x < INT32_MIN || x > INT32_MAX)
+            yy_error_type("数值超出整数范围。");
+        return yy_int((int32_t)x);
+    }
     if (a[0].kind != YY_SHU)
-        yy_error_type("“整数”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“整数”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = a[0].num;
     if (!isfinite(d) || d <= -2147483649.0 || d >= 2147483648.0)
         yy_error_type("数值超出整数范围。");
     return yy_int((int32_t)d);
+}
+
+static yy_value yy_b_long(yy_value *a, int n)
+{
+    yy_check_arity("长整数", n, 1, 1);
+    if (a[0].kind == YY_CHANG)
+        return a[0];
+    if (a[0].kind == YY_DIZHI)
+        return yy_long((int64_t)a[0].wide);
+    if (a[0].kind == YY_ZHENG || a[0].kind == YY_ZIJIE)
+        return yy_long((int64_t)a[0].integer);
+    if (a[0].kind == YY_SHU)
+    {
+        double d = a[0].num;
+        if (!isfinite(d) || d != floor(d) ||
+            d < -9.223372036854776e18 || d >= 9.223372036854776e18)
+            yy_error_type("数值超出长整数范围。");
+        return yy_long((int64_t)d);
+    }
+    yy_error_type("“长整数”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
+    return yy_nil();
+}
+
+static yy_value yy_b_address(yy_value *a, int n)
+{
+    yy_check_arity("地址", n, 1, 1);
+    if (a[0].kind == YY_DIZHI)
+        return a[0];
+    if (a[0].kind == YY_CHANG)
+        return yy_address(a[0].wide);
+    if (a[0].kind == YY_ZHENG || a[0].kind == YY_ZIJIE)
+        return yy_address((uint64_t)(int64_t)a[0].integer);
+    yy_error_type("“地址”需要整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
+    return yy_nil();
 }
 
 static yy_value yy_b_byte(yy_value *a, int n)
@@ -2341,6 +2628,13 @@ static yy_value yy_b_byte(yy_value *a, int n)
         return a[0];
     if (a[0].kind == YY_ZHENG)
         值 = (int)a[0].integer;
+    else if (a[0].kind == YY_CHANG || a[0].kind == YY_DIZHI)
+    {
+        int64_t x = (int64_t)a[0].wide;
+        if (x < 0 || x > 255)
+            yy_error_type("字节必须在 0 到 255 之间，却得到 %lld。", (long long)x);
+        值 = (int)x;
+    }
     else if (a[0].kind == YY_SHU)
     {
         double d = a[0].num;
@@ -2352,7 +2646,7 @@ static yy_value yy_b_byte(yy_value *a, int n)
     }
     else
     {
-        yy_error_type("“字节”需要数、整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“字节”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
         return yy_nil();
     }
     if (值 < 0 || 值 > 255)
@@ -2364,6 +2658,13 @@ static int yy_index_arg(const char *fname, yy_value v)
 {
     if (yy_is_int_kind(v.kind))
         return (int)v.integer;
+    if (v.kind == YY_CHANG)
+    {
+        int64_t x = (int64_t)v.wide;
+        if (x < INT32_MIN || x > INT32_MAX)
+            yy_error_type("“%s”的序号超出整数范围。", fname);
+        return (int)x;
+    }
     if (v.kind == YY_SHU)
     {
         double d = v.num;
@@ -2371,7 +2672,7 @@ static int yy_index_arg(const char *fname, yy_value v)
             yy_error_type("“%s”的序号应为整数。", fname);
         return (int)d;
     }
-    yy_error_type("“%s”的序号应为数、整数或字节。", fname);
+    yy_error_type("“%s”的序号应为数、整数、长整数或字节。", fname);
     return 0;
 }
 
@@ -2403,8 +2704,8 @@ static yy_value yy_b_push(yy_value *a, int n)
 
 static double yy_math_arg(const char *fname, yy_value *a)
 {
-    if (!yy_is_num_kind(a[0].kind))
-        yy_error_type("“%s”需要数、整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
+    if (!yy_is_num_kind(a[0].kind) || a[0].kind == YY_DIZHI)
+        yy_error_type("“%s”需要数、整数、长整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
     return yy_num_as_double(a[0]);
 }
 
@@ -2511,11 +2812,184 @@ static yy_value yy_b_assert(yy_value *a, int n)
     return yy_nil();
 }
 
+/* ===== 内存映射与端口访问 ===== */
+static volatile uint8_t *yy_memory_byte(yy_value 地址)
+{
+    if (地址.kind != YY_DIZHI)
+        yy_error_type("内存访问需要地址，却得到“%s”。", yy_type_name(&地址));
+    return (volatile uint8_t *)(uintptr_t)地址.wide;
+}
+
+static yy_value yy_b_load8(yy_value *a, int n)
+{
+    yy_check_arity("读内存字节", n, 1, 1);
+    return yy_byte(*yy_memory_byte(a[0]));
+}
+
+static yy_value yy_b_store8(yy_value *a, int n)
+{
+    yy_check_arity("写内存字节", n, 2, 2);
+    *yy_memory_byte(a[0]) = (uint8_t)yy_get_byte(a[1]);
+    return yy_nil();
+}
+
+static yy_value yy_b_load16(yy_value *a, int n)
+{
+    volatile uint16_t *p;
+    yy_check_arity("读内存半字", n, 1, 1);
+    p = (volatile uint16_t *)(uintptr_t)yy_memory_byte(a[0]);
+    return yy_int((int32_t)*p);
+}
+
+static yy_value yy_b_store16(yy_value *a, int n)
+{
+    volatile uint16_t *p;
+    yy_check_arity("写内存半字", n, 2, 2);
+    p = (volatile uint16_t *)(uintptr_t)yy_memory_byte(a[0]);
+    *p = (uint16_t)yy_get_int(a[1]);
+    return yy_nil();
+}
+
+static yy_value yy_b_load32(yy_value *a, int n)
+{
+    volatile uint32_t *p;
+    yy_check_arity("读内存双字", n, 1, 1);
+    p = (volatile uint32_t *)(uintptr_t)yy_memory_byte(a[0]);
+    return yy_int((int32_t)*p);
+}
+
+static yy_value yy_b_store32(yy_value *a, int n)
+{
+    volatile uint32_t *p;
+    yy_check_arity("写内存双字", n, 2, 2);
+    p = (volatile uint32_t *)(uintptr_t)yy_memory_byte(a[0]);
+    *p = (uint32_t)yy_get_int(a[1]);
+    return yy_nil();
+}
+
+static yy_value yy_b_load64(yy_value *a, int n)
+{
+    volatile uint64_t *p;
+    yy_check_arity("读内存长字", n, 1, 1);
+    p = (volatile uint64_t *)(uintptr_t)yy_memory_byte(a[0]);
+    return yy_long((int64_t)*p);
+}
+
+static yy_value yy_b_store64(yy_value *a, int n)
+{
+    volatile uint64_t *p;
+    yy_check_arity("写内存长字", n, 2, 2);
+    p = (volatile uint64_t *)(uintptr_t)yy_memory_byte(a[0]);
+    *p = (uint64_t)yy_get_long(a[1]);
+    return yy_nil();
+}
+
+#if defined(__x86_64__) || defined(__i386__)
+static uint8_t yy_port_in8(uint16_t port)
+{
+    uint8_t 值;
+    __asm__ __volatile__("inb %w1, %0" : "=a"(值) : "Nd"(port));
+    return 值;
+}
+
+static void yy_port_out8(uint16_t port, uint8_t 值)
+{
+    __asm__ __volatile__("outb %0, %w1" : : "a"(值), "Nd"(port));
+}
+
+static uint32_t yy_port_in32(uint16_t port)
+{
+    uint32_t 值;
+    __asm__ __volatile__("inl %w1, %0" : "=a"(值) : "Nd"(port));
+    return 值;
+}
+
+static void yy_port_out32(uint16_t port, uint32_t 值)
+{
+    __asm__ __volatile__("outl %0, %w1" : : "a"(值), "Nd"(port));
+}
+#endif
+
+static void yy_need_port(uint16_t *端口)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    (void)端口;
+#else
+    yy_error_type("端口访问只支持 x86 架构。");
+#endif
+}
+
+static yy_value yy_b_port_read8(yy_value *a, int n)
+{
+    uint16_t 端口;
+    yy_check_arity("读端口字节", n, 1, 1);
+    端口 = (uint16_t)yy_get_int(a[0]);
+#if defined(__x86_64__) || defined(__i386__)
+    return yy_byte(yy_port_in8(端口));
+#else
+    yy_need_port(&端口);
+    return yy_nil();
+#endif
+}
+
+static yy_value yy_b_port_write8(yy_value *a, int n)
+{
+    uint16_t 端口;
+    yy_check_arity("写端口字节", n, 2, 2);
+    端口 = (uint16_t)yy_get_int(a[0]);
+#if defined(__x86_64__) || defined(__i386__)
+    yy_port_out8(端口, (uint8_t)yy_get_byte(a[1]));
+#else
+    yy_need_port(&端口);
+#endif
+    return yy_nil();
+}
+
+static yy_value yy_b_port_read32(yy_value *a, int n)
+{
+    uint16_t 端口;
+    yy_check_arity("读端口双字", n, 1, 1);
+    端口 = (uint16_t)yy_get_int(a[0]);
+#if defined(__x86_64__) || defined(__i386__)
+    return yy_int((int32_t)yy_port_in32(端口));
+#else
+    yy_need_port(&端口);
+    return yy_nil();
+#endif
+}
+
+static yy_value yy_b_port_write32(yy_value *a, int n)
+{
+    uint16_t 端口;
+    yy_check_arity("写端口双字", n, 2, 2);
+    端口 = (uint16_t)yy_get_int(a[0]);
+#if defined(__x86_64__) || defined(__i386__)
+    yy_port_out32(端口, (uint32_t)yy_get_int(a[1]));
+#else
+    yy_need_port(&端口);
+#endif
+    return yy_nil();
+}
+
+static yy_value yy_b_memory_barrier(yy_value *a, int n)
+{
+    yy_check_arity("内存屏障", n, 0, 0);
+    (void)a;
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" ::: "memory");
+#elif defined(_MSC_VER)
+    _ReadWriteBarrier();
+#endif
+    return yy_nil();
+}
+
 static const yy_builtin yy_builtins[] = {
     {"长度", 1, 1, yy_b_len},
     {"文本", 1, 1, yy_b_text},
     {"数值", 1, 1, yy_b_num},
     {"整数", 1, 1, yy_b_integer},
+    {"长整数", 1, 1, yy_b_long},
+    {"地址", 1, 1, yy_b_address},
     {"字节", 1, 1, yy_b_byte},
     {"类型", 1, 1, yy_b_type},
     {"项", 2, 2, yy_b_item},
@@ -2534,6 +3008,19 @@ static const yy_builtin yy_builtins[] = {
     {"输入", 0, 0, yy_b_input},
     {"随机数", 0, 0, yy_b_random},
     {"断言", 1, 1, yy_b_assert},
+    {"读内存字节", 1, 1, yy_b_load8},
+    {"写内存字节", 2, 2, yy_b_store8},
+    {"读内存半字", 1, 1, yy_b_load16},
+    {"写内存半字", 2, 2, yy_b_store16},
+    {"读内存双字", 1, 1, yy_b_load32},
+    {"写内存双字", 2, 2, yy_b_store32},
+    {"读内存长字", 1, 1, yy_b_load64},
+    {"写内存长字", 2, 2, yy_b_store64},
+    {"读端口字节", 1, 1, yy_b_port_read8},
+    {"写端口字节", 2, 2, yy_b_port_write8},
+    {"读端口双字", 1, 1, yy_b_port_read32},
+    {"写端口双字", 2, 2, yy_b_port_write32},
+    {"内存屏障", 0, 0, yy_b_memory_barrier},
 };
 
 yy_value yy_call(const char *name, yy_value *args, int argc)

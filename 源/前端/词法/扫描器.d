@@ -396,6 +396,17 @@ class 词法器
         词 w;
         w.类 = 词类.数;
         w.值 = 值;
+        if (!负)
+        {
+            try
+            {
+                w.整数值 = 解析纯整数(文本.to!(dstring));
+                w.有整数值 = true;
+            }
+            catch (Exception)
+            {
+            }
+        }
         w.文 = 文本;
         w.行 = 起行;
         w.列 = 起列;
@@ -407,35 +418,82 @@ class 词法器
     {
         size_t 起 = 位;
         bool 见点 = false;
-        while (位 < 源.length)
+        bool 十六进制 = false;
+        if (源[位] == '0' && 位 + 1 < 源.length &&
+            (源[位 + 1] == 'x' || 源[位 + 1] == 'X'))
         {
-            dchar c = 源[位];
-            if (c >= '0' && c <= '9')
-            {
+            十六进制 = true;
+            前移();
+            前移();
+            size_t 数字起 = 位;
+            while (位 < 源.length && 是十六进制数字(源[位]))
                 前移();
-                continue;
-            }
-            if (c == '.' && !见点 && 位 + 1 < 源.length &&
-                源[位 + 1] >= '0' && 源[位 + 1] <= '9')
+            if (位 == 数字起)
+                词法错误(起行, 起列, "十六进制常量应在“0x”之后写数字。");
+        }
+        else
+        {
+            while (位 < 源.length)
             {
-                见点 = true;
-                前移();
-                continue;
+                dchar c = 源[位];
+                if (c >= '0' && c <= '9')
+                {
+                    前移();
+                    continue;
+                }
+                if (c == '.' && !见点 && 位 + 1 < 源.length &&
+                    源[位 + 1] >= '0' && 源[位 + 1] <= '9')
+                {
+                    见点 = true;
+                    前移();
+                    continue;
+                }
+                break;
             }
-            break;
         }
         auto 文本 = to!string(源[起 .. 位]);
         词 w;
         w.类 = 词类.数;
-        try
-            w.值 = 文本.to!double;
-        catch (Exception)
-            词法错误(起行, 起列, "无法解析数字“" ~ 文本 ~ "”。");
+        if (十六进制)
+        {
+            try
+            {
+                w.整数值 = to!ulong(文本[2 .. $], 16);
+                w.有整数值 = true;
+                w.值 = cast(double)w.整数值;
+            }
+            catch (Exception)
+                词法错误(起行, 起列, "十六进制常量“" ~ 文本 ~ "”超出六十四位范围。");
+        }
+        else if (!见点)
+        {
+            try
+            {
+                w.整数值 = to!ulong(文本);
+                w.有整数值 = true;
+                w.值 = cast(double)w.整数值;
+            }
+            catch (Exception)
+                词法错误(起行, 起列, "整数常量“" ~ 文本 ~ "”超出六十四位范围。");
+        }
+        else
+        {
+            try
+                w.值 = 文本.to!double;
+            catch (Exception)
+                词法错误(起行, 起列, "无法解析数字“" ~ 文本 ~ "”。");
+        }
         w.文 = 文本;
         w.行 = 起行;
         w.列 = 起列;
         w.起 = 起位;
         return w;
+    }
+
+    private static bool 是十六进制数字(dchar c)
+    {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+            (c >= 'A' && c <= 'F');
     }
 
     private 词 读名称词(size_t 起位, int 起行, int 起列)

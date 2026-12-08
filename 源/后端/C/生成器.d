@@ -26,9 +26,30 @@ class C生成器 : C语句生成器
 
         foreach (n; 程序.子)
         {
-            if (n.类 != 节点类.函数定义)
+            if (n.类 != 节点类.函数定义 || n.外部)
                 continue;
             结果.put("static yy_value " ~ 函数名[函数标识(n)] ~ "(" ~ 函数签名(n.名表) ~ ");\n");
+        }
+        结果.put("\n");
+
+        foreach (n; 程序.子)
+        {
+            if (n.类 != 节点类.函数定义 || !n.外部)
+                continue;
+            auto 签名 = 外部函数表[函数标识(n)];
+            结果.put("extern " ~ 外部C类型(签名.返回类型) ~ " " ~ 签名.符号 ~ "(");
+            if (签名.参数类型.length == 0)
+                结果.put("void");
+            else
+            {
+                foreach (i, 类型; 签名.参数类型)
+                {
+                    if (i)
+                        结果.put(", ");
+                    结果.put(外部C类型(类型));
+                }
+            }
+            结果.put(");\n");
         }
         结果.put("\n");
 
@@ -42,7 +63,7 @@ class C生成器 : C语句生成器
 
         foreach (n; 程序.子)
         {
-            if (n.类 != 节点类.函数定义)
+            if (n.类 != 节点类.函数定义 || n.外部)
                 continue;
             结果.put(生成函数(n));
         }

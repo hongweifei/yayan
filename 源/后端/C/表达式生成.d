@@ -9,7 +9,8 @@ import 后端.C.生成基础;
 import 前端.语法.节点访问者 : 节点访问者, 接受;
 import 前端.语法.语法树;
 import 语言.内置;
-import 语言.类型 : 数类型, 整数类型, 字节类型, 映射类型, 枚举类型;
+import 语言.类型 : 数类型, 整数类型, 长整数类型, 地址类型, 字节类型,
+    映射类型, 枚举类型;
 
 /// 表达式生成：字面量、名称、一元、二元、调用、表字面与短路运算。
 abstract class C表达式生成器 : C生成基础, 节点访问者
@@ -28,9 +29,25 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
     void 访问字面数(ref 节点 n)
     {
         if (n.类型 == 整数类型)
-            求值结果 = "yy_int(" ~ 整数字面量(cast(int) n.数) ~ ")";
+            求值结果 = "yy_int(" ~ 整数字面量(cast(int)
+                (n.有整数值 ? n.整数值 : cast(ulong)n.数)) ~ ")";
         else if (n.类型 == 字节类型)
-            求值结果 = "yy_byte(" ~ 整数字面量(cast(int) n.数) ~ ")";
+            求值结果 = "yy_byte(" ~ 整数字面量(cast(int)
+                (n.有整数值 ? n.整数值 : cast(ulong)n.数)) ~ ")";
+        else if (n.类型 == 长整数类型)
+        {
+            if (n.有整数值)
+                求值结果 = "yy_long(INT64_C(" ~ to!string(n.整数值) ~ "))";
+            else
+                求值结果 = "yy_long((int64_t)" ~ 双精度字面量(n.数) ~ ")";
+        }
+        else if (n.类型 == 地址类型)
+        {
+            if (n.有整数值)
+                求值结果 = "yy_address(UINT64_C(" ~ to!string(n.整数值) ~ "))";
+            else
+                求值结果 = "yy_address((uint64_t)" ~ 双精度字面量(n.数) ~ ")";
+        }
         else
             求值结果 = "yy_num(" ~ 双精度字面量(n.数) ~ ")";
     }
@@ -60,6 +77,19 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
     void 访问一元(ref 节点 n)
     {
+        if (n.名 == "负" && n.子[0].类 == 节点类.字面数 && n.子[0].有整数值 &&
+            n.子[0].整数值 == 9_223_372_036_854_775_808UL)
+        {
+            求值结果 = "yy_long(INT64_MIN)";
+            return;
+        }
+        if (n.名 == "负" && n.类型 == 整数类型 &&
+            n.子[0].类 == 节点类.字面数 && n.子[0].有整数值 &&
+            n.子[0].整数值 == 2_147_483_648UL)
+        {
+            求值结果 = "yy_int(INT32_MIN)";
+            return;
+        }
         auto a = 求值(*当前缓冲, n.子[0]);
         string 调;
         switch (n.名)
@@ -159,6 +189,50 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             实参 ~= 求值(*当前缓冲, a);
         auto 调用 = appender!string;
         auto 键 = 函数标识(n);
+        if (键 in 外部函数表)
+        {
+            auto 签名 = 外部函数表[键];
+            auto C实参 = appender!string;
+            foreach (i, 类型; 签名.参数类型)
+            {
+                if (i)
+                    C实参.put(", ");
+                C实参.put(外部实参(类型, 实参[i]));
+            }
+            if (签名.返回类型 == "空")
+            {
+                发射(*当前缓冲, 签名.符号 ~ "(" ~ C实参.data ~ ");");
+                求值结果 = 临时值(*当前缓冲, "yy_nil()");
+            }
+            else
+            {
+                auto C调用 = 签名.符号 ~ "(" ~ C实参.data ~ ")";
+                switch (签名.返回类型)
+                {
+                    case "数":
+                        求值结果 = 临时值(*当前缓冲, "yy_num(" ~ C调用 ~ ")");
+                        break;
+                    case "整数":
+                        求值结果 = 临时值(*当前缓冲, "yy_int(" ~ C调用 ~ ")");
+                        break;
+                    case "长整数":
+                        求值结果 = 临时值(*当前缓冲, "yy_long(" ~ C调用 ~ ")");
+                        break;
+                    case "地址":
+                        求值结果 = 临时值(*当前缓冲, "yy_address(" ~ C调用 ~ ")");
+                        break;
+                    case "字节":
+                        求值结果 = 临时值(*当前缓冲, "yy_byte(" ~ C调用 ~ ")");
+                        break;
+                    case "真伪":
+                        求值结果 = 临时值(*当前缓冲, "yy_bool(" ~ C调用 ~ ")");
+                        break;
+                    default:
+                        throw new Exception("外部函数不支持返回类型“" ~ 签名.返回类型 ~ "”。");
+                }
+            }
+            return;
+        }
         if (键 in 函数名)
         {
             调用.put(函数名[键]);
@@ -191,6 +265,22 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
                 to!string(实参.length) ~ ")");
         }
         求值结果 = 临时值(*当前缓冲, 调用.data);
+    }
+
+    /// 把装箱实参转换为外部 C 函数要求的标量类型。
+    private string 外部实参(string 类型, string 值)
+    {
+        switch (类型)
+        {
+            case "数": return "yy_get_num(" ~ 值 ~ ")";
+            case "整数": return "yy_get_int(" ~ 值 ~ ")";
+            case "长整数": return "yy_get_long(" ~ 值 ~ ")";
+            case "地址": return "yy_get_address(" ~ 值 ~ ")";
+            case "字节": return "yy_get_byte(" ~ 值 ~ ")";
+            case "真伪": return "yy_truth(" ~ 值 ~ ")";
+            default:
+                throw new Exception("外部函数不支持参数类型“" ~ 类型 ~ "”。");
+        }
     }
 
     void 访问表字面(ref 节点 n)
