@@ -343,7 +343,7 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
 
         bool 数上下文 = n.类型 == 数类型 &&
             (n.名 == "加" || n.名 == "减" || n.名 == "乘" ||
-             n.名 == "除" || n.名 == "余" || n.名 == "幂");
+             n.名 == "除以" || n.名 == "除" || n.名 == "余" || n.名 == "幂");
         if (数上下文)
         {
             左 = "yy_num_value(" ~ 左 ~ ")";
@@ -357,7 +357,9 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             case "加入": 调 = "yy_join"; break;
             case "减": 调 = "yy_sub"; break;
             case "乘": 调 = "yy_mul"; break;
-            case "除": 调 = "yy_div"; break;
+            case "除以": 调 = "yy_div"; break;
+            // “甲除乙”是“以甲除乙”，被除数是乙，除数是甲。
+            case "除": 调 = "yy_div_by"; break;
             case "余": 调 = "yy_mod"; break;
             case "幂": 调 = "yy_pow"; break;
             case "大于": 调 = "yy_gt"; break;

@@ -1924,10 +1924,10 @@ yy_value yy_mul(yy_value a, yy_value b)
     return yy_num(yy_num_as_double(a) * yy_num_as_double(b));
 }
 
-yy_value yy_div(yy_value a, yy_value b)
+static yy_value yy_div_named(const char *op, yy_value a, yy_value b)
 {
-    yy_need_arith("除", a);
-    yy_need_arith("除", b);
+    yy_need_arith(op, a);
+    yy_need_arith(op, b);
     if (yy_has_address(a, b))
     {
         yy_error_type("地址不能参与除法。");
@@ -1954,6 +1954,17 @@ yy_value yy_div(yy_value a, yy_value b)
     if (yy_num_as_double(b) == 0.0)
         yy_error_math("除数不能为零。");
     return yy_num(yy_num_as_double(a) / yy_num_as_double(b));
+}
+
+yy_value yy_div(yy_value a, yy_value b)
+{
+    return yy_div_named("除以", a, b);
+}
+
+/// “甲除乙”是“以甲除乙”，被除数是乙，除数是甲；错误消息按写法报出运算符名。
+yy_value yy_div_by(yy_value a, yy_value b)
+{
+    return yy_div_named("除", b, a);
 }
 
 yy_value yy_mod(yy_value a, yy_value b)

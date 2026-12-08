@@ -18,6 +18,7 @@ mixin template 表达式检查()
             case "加入":
             case "减":
             case "乘":
+            case "除以":
             case "除":
             case "余":
             case "按位与":
@@ -55,6 +56,7 @@ mixin template 表达式检查()
             case "加入":
             case "减":
             case "乘":
+            case "除以":
             case "除":
             case "余":
             case "幂":
@@ -240,6 +242,7 @@ mixin template 表达式检查()
                 return 推断数值运算(n, 左, 右, true);
             case "减":
             case "乘":
+            case "除以":
             case "除":
             case "余":
                 return 推断数值运算(n, 左, 右, false);
