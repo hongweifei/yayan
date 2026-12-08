@@ -20,6 +20,13 @@ mixin template 词流状态()
         return w;
     }
 
+    /// 回退到某个词的起点，用于顶层在读取名称后判断句式。
+    protected void 复位到(词 w)
+    {
+        缓冲.length = 0;
+        词法.复位(w.起, w.行, w.列);
+    }
+
     protected bool 遇(string 键)
     {
         auto w = 看();
@@ -98,6 +105,9 @@ mixin template 词流状态()
             case "如果":
             case "当":
             case "对":
+            case "对于":
+            case "将":
+            case "判断":
             case "返回":
             case "跳出":
             case "继续":
