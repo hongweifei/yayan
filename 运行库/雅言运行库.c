@@ -1940,19 +1940,19 @@ static yy_value yy_div_named(const char *op, yy_value a, yy_value b)
             int64_t x = yy_integer_as_i64(a);
             int64_t y = yy_integer_as_i64(b);
             if (y == 0)
-                yy_error_math("除数不能为零。");
+                yy_error_math("“%s”的除数不能为零。", op);
             if (x == INT64_MIN && y == -1)
                 yy_error_math("长整数除法溢出。");
             return yy_long(x / y);
         }
         if (b.integer == 0)
-            yy_error_math("除数不能为零。");
+            yy_error_math("“%s”的除数不能为零。", op);
         if (a.integer == INT32_MIN && b.integer == -1)
             yy_error_math("整数除法溢出。");
         return yy_int(a.integer / b.integer);
     }
     if (yy_num_as_double(b) == 0.0)
-        yy_error_math("除数不能为零。");
+        yy_error_math("“%s”的除数不能为零。", op);
     return yy_num(yy_num_as_double(a) / yy_num_as_double(b));
 }
 
