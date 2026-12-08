@@ -9,6 +9,8 @@
 #include <unistd.h>
 
 #define SERIAL_PORT 0x3F8
+#define QEMU_DEBUG_EXIT_PORT 0x501
+#define QEMU_EXIT_BASE 0x10
 
 #ifndef YY_BAREMETAL_HEAP_MB
 #define YY_BAREMETAL_HEAP_MB 128
@@ -30,6 +32,11 @@ static inline uint8_t port_read(uint16_t port)
     uint8_t value;
     __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
     return value;
+}
+
+static inline void port_write32(uint16_t port, uint32_t value)
+{
+    __asm__ volatile("outl %0, %1" : : "a"(value), "Nd"(port));
 }
 
 static void serial_init(void)
@@ -76,7 +83,9 @@ void *sbrk(ptrdiff_t increment)
 
 void _exit(int status)
 {
-    (void)status;
+    if (status < 0 || status > 15)
+        status = 1;
+    port_write32(QEMU_DEBUG_EXIT_PORT, (uint32_t)(QEMU_EXIT_BASE + status));
     __asm__ volatile("cli");
     for (;;)
         __asm__ volatile("hlt");
@@ -135,9 +144,9 @@ int gettimeofday(struct timeval *tv, void *tz)
     return 0;
 }
 
-void yy_baremetal_finish(void)
+void yy_baremetal_finish(int status)
 {
     fflush(stdout);
     fflush(stderr);
-    _exit(0);
+    _exit(status);
 }

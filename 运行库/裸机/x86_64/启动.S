@@ -16,6 +16,7 @@ _start:
     xorq %rbp, %rbp
     call __libc_init_array
     call main
+    movl %eax, %edi
     call yy_baremetal_finish
 1:
     cli

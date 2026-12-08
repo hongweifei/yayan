@@ -6,7 +6,7 @@ import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : SpanMode, dirEntries, exists, isDir, isFile, mkdirRecurse, read, readText,
     rmdirRecurse, write;
-import std.path : absolutePath, buildNormalizedPath, buildPath, extension;
+import std.path : absolutePath, buildNormalizedPath, buildPath, extension, setExtension;
 import std.string : strip;
 
 import 驱动.平台 : 路径分隔符;
@@ -39,13 +39,16 @@ private void 收集雅言文件(string 根, string 构建目录, ref string[] �
 }
 
 /// 整包摘要：清单、项目、模块搜索路径、依赖与标准库中的源文件、编译器版本、
-/// C 编译器路径与构建模式。
+/// C 编译器路径、构建模式、目标与目标专用配置。
 string 项目摘要(项目配置 项目, string 入口, string 输出, string 构建模式 = "标准",
-    string[] 搜索目录 = null)
+    string[] 搜索目录 = null, string 目标 = "宿主", string 附加配置 = "")
 {
     SHA256 哈希;
     加入文本(哈希, 版本号);
     加入文本(哈希, 构建模式);
+    加入文本(哈希, 目标);
+    if (附加配置.length > 0)
+        加入文本(哈希, 附加配置);
     加入文本(哈希, 项目.清单);
     try
         加入文本(哈希, readText(项目.清单));
@@ -112,10 +115,13 @@ private string 缓存文件(项目配置 项目, string 类别)
     return buildPath(项目.构建目录, "." ~ 类别 ~ "摘要");
 }
 
-bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要)
+bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要,
+    string 目标 = "宿主")
 {
     auto 文件 = 缓存文件(项目, 类别);
     if (!exists(输出) || !exists(文件))
+        return false;
+    if (目标 == "裸机" && !exists(setExtension(输出, "elf")))
         return false;
     try
         return strip(readText(文件)) == 摘要;

@@ -1,11 +1,15 @@
 module 驱动.裸机;
 
-import std.file : copy, exists, isFile, mkdirRecurse, remove, rmdirRecurse, tempDir, write;
+import std.file : copy, exists, isFile, mkdirRecurse, read, remove, rmdirRecurse,
+    tempDir, write;
 import std.format : format;
-import std.path : buildPath, dirName, setExtension;
-import std.process : Config, environment, execute;
+import std.path : baseName, buildPath, dirName, setExtension;
+import std.process : Config, environment, execute, spawnProcess, wait;
 import std.random : uniform;
-import std.stdio : stderr, writeln;
+import std.stdio : File, stderr, stdin, stdout, writeln;
+
+import core.thread : Thread;
+import core.time : msecs;
 
 import 后端.C.后端 : C后端;
 import 后端.C.裸机 : 启动源, 平台源, 链接脚本, 引导配置;
@@ -113,6 +117,147 @@ private string 找Xorriso()
     return 默认Xorriso();
 }
 
+private string 找QEMU()
+{
+    auto 路径 = 取环境(["YAYAN_QEMU", "雅言QEMU"]);
+    if (路径.length > 0)
+        return 路径;
+    auto 程序 = 查程序("qemu-system-x86_64");
+    if (程序.length > 0)
+        return 程序;
+    version (Windows)
+    {
+        auto 已知 = `C:\Program Files\qemu\qemu-system-x86_64.exe`;
+        if (exists(已知) && isFile(已知))
+            return 已知;
+    }
+    return "";
+}
+
+private 编译器 选择裸机编译器()
+{
+    auto 编译器实例 = 找C编译器();
+    if (编译器实例.类型 != "clang")
+    {
+        version (Windows)
+        {
+            auto 已知 = `C:\Program Files\LLVM\bin\clang.exe`;
+            if (exists(已知))
+                编译器实例 = 编译器(已知, "clang");
+        }
+    }
+    return 编译器实例;
+}
+
+private string 裸机库目录()
+{
+    auto 目录 = 取环境(["YAYAN_PICOLIBC", "雅言PICOLIBC"]);
+    return 目录.length > 0 ? 目录 : 默认裸机库目录();
+}
+
+private string 裸机堆兆字节()
+{
+    auto 值 = 取环境(["YAYAN_BAREMETAL_HEAP_MB", "雅言裸机堆"]);
+    return 值.length > 0 ? 值 : "128";
+}
+
+/// 影响裸机产物的工具链、启动代码、链接脚本与内存配置。
+string 裸机配置文本()
+{
+    auto 编译器实例 = 选择裸机编译器();
+    auto 链接器 = 找链接器(编译器实例.路径);
+    return 启动源 ~ "\n" ~ 平台源 ~ "\n" ~ 链接脚本 ~ "\n" ~ 引导配置 ~
+        "\n" ~ 编译器实例.路径 ~ "\n" ~ 链接器 ~ "\n" ~ 裸机库目录() ~
+        "\n" ~ 找Limine() ~ "\n" ~ 找Xorriso() ~ "\n" ~ 裸机堆兆字节();
+}
+
+private int 裸机退出码(int qemu状态)
+{
+    const 基数 = 0x21;
+    if (qemu状态 >= 基数 && qemu状态 <= 基数 + 30 && (qemu状态 - 基数) % 2 == 0)
+        return (qemu状态 - 基数) / 2;
+    return qemu状态 == 0 ? 1 : qemu状态;
+}
+
+private bool 删除临时文件(string 路径)
+{
+    foreach (尝试; 0 .. 20)
+    {
+        try
+        {
+            remove(路径);
+            if (!exists(路径))
+                return true;
+        }
+        catch (Exception)
+        {
+        }
+        Thread.sleep(50.msecs);
+    }
+    return false;
+}
+
+private void 清空临时文件(string 路径)
+{
+    try
+    {
+        File(路径, "w").close();
+    }
+    catch (Exception)
+    {
+    }
+}
+
+/// 启动 QEMU，把串口接到当前终端；QEMU 退出后还原客机退出码。
+int 运行裸机(string 镜像)
+{
+    if (!exists(镜像) || !isFile(镜像))
+    {
+        stderr.writeln("找不到裸机镜像：" ~ 镜像);
+        return 1;
+    }
+    auto qemu = 找QEMU();
+    if (qemu.length == 0)
+    {
+        stderr.writeln("找不到 QEMU，请安装 qemu-system-x86_64，或设置“雅言QEMU”。");
+        return 1;
+    }
+    auto 临时镜像 = buildPath(dirName(镜像), ".yayan-qemu.iso");
+    write(临时镜像, read(镜像));
+    scope (exit)
+    {
+        if (!删除临时文件(临时镜像))
+            清空临时文件(临时镜像);
+    }
+    auto 内存 = 取环境(["YAYAN_QEMU_MEMORY", "雅言QEMU内存"]);
+    if (内存.length == 0)
+        内存 = "256M";
+    string[] 命令 = [
+        qemu,
+        "-M", "q35",
+        "-m", 内存,
+        "-cdrom", baseName(临时镜像),
+        "-boot", "d",
+        "-serial", "stdio",
+        "-display", "none",
+        "-monitor", "none",
+        "-no-reboot",
+        "-device", "isa-debug-exit,iobase=0x501,iosize=0x04",
+    ];
+    try
+    {
+        stdout.flush();
+        stderr.flush();
+        auto 进程 = spawnProcess(命令, stdin, stdout, stderr, null, Config.none,
+            dirName(临时镜像));
+        return 裸机退出码(wait(进程));
+    }
+    catch (Exception e)
+    {
+        throw new Exception("无法运行 QEMU：" ~ e.msg);
+    }
+}
+
 /// 把生成的 C 编译为 x86_64 裸机 ELF，再打包成 Limine ISO。
 int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool 保留C,
     string 语言, 构建模式 模式, string[][string] 包搜索路径 = null,
@@ -128,16 +273,7 @@ int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool �
         包规则表, 根包名);
     auto C源 = (new C后端(模式 == 构建模式.调试)).生成(语法树);
 
-    auto 编译器实例 = 找C编译器();
-    if (编译器实例.类型 != "clang")
-    {
-        version (Windows)
-        {
-            auto 已知 = `C:\Program Files\LLVM\bin\clang.exe`;
-            if (exists(已知))
-                编译器实例 = 编译器(已知, "clang");
-        }
-    }
+    auto 编译器实例 = 选择裸机编译器();
     if (编译器实例.类型 != "clang")
     {
         stderr.writeln("裸机目标需要 clang 作为 C 编译器。");
@@ -153,9 +289,7 @@ int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool �
     if (!检查文件(链接器, "链接器 ld.lld"))
         return 1;
 
-    auto 库目录 = 取环境(["YAYAN_PICOLIBC", "雅言PICOLIBC"]);
-    if (库目录.length == 0)
-        库目录 = 默认裸机库目录();
+    auto 库目录 = 裸机库目录();
     auto 头目录 = buildPath(库目录, "include");
     auto 静态库 = buildPath(库目录, "lib", "libc.a");
     if (!检查文件(buildPath(头目录, "stdio.h"), "picolibc 头文件"))
