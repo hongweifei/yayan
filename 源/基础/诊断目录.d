@@ -127,8 +127,8 @@ private string 英文诊断原文(string 说明)
         return "The function \"" ~ m[1] ~ "\" is defined in multiple modules: " ~ m[2] ~ ". Use a fully qualified name.";
     if (auto m = 说明.matchFirst(r"^语句不能以“(.+)”开头。$"))
         return "A statement cannot start with \"" ~ m[1] ~ "\".";
-    if (auto m = 说明.matchFirst(r"^声明空表应写“设(.+)为表。”$"))
-        return "To declare an empty table, write “let " ~ m[1] ~ " = table.”.";
+    if (auto m = 说明.matchFirst(r"^声明空表应写“(.+)为表。”$"))
+        return "To declare an empty table, write “" ~ m[1] ~ " = table.”.";
     if (auto m = 说明.matchFirst(r"^“令”之后应写“为”或“等于”。$"))
         return "After “set”, write “=” or “equals”.";
     if (auto m = 说明.matchFirst(r"^未定义的名称“(.+)”。$"))
