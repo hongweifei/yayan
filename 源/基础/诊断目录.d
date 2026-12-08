@@ -54,7 +54,6 @@ private string 英文诊断原文(string 说明)
         case "语句应以“。”“？”“！”或“；”结束。": return "A statement must end with “。”, “？”, “！”, or “；”.";
         case "内部错误：缺少作用域。": return "Internal error: no active scope.";
         case "“·”之后应写名称。": return "A name must follow “·”.";
-        case "内部错误：读取类型标注前有多余的预读词。": return "Internal error: unexpected lookahead before a type annotation.";
         case "函数定义只能位于顶层。": return "A function definition can only appear at top level.";
         case "“引”只能位于顶层。": return "An import can only appear at top level.";
         case "返回语句只能出现在函数体内。": return "A return statement can only appear inside a function.";
@@ -67,8 +66,8 @@ private string 英文诊断原文(string 说明)
         case "这里应为一个表达式。": return "An expression is required here.";
         case "函数调用缺少右括号。": return "The function call is missing its closing parenthesis.";
         case "“表”之后应写冒号。": return "A table literal must be followed by a colon.";
-        case "“以”字句应在受事之后写谓语函数名，例如“以‘、’连接文本列”。": return "A “with … call …” expression must write a predicate function after its object, as in “with ‘,’ join text”.";
-        case "“以”字句应先写受事，再写“求”与谓语函数名。": return "A “with … call …” expression must write its object first, then “call” and the predicate function.";
+        case "“以”字句应在受事之后写谓语函数名。": return "A “with …” expression must write the predicate function after its object.";
+        case "“以”字句应先写受事，再写谓语函数名。": return "A “with …” expression must write its object first, then the predicate function.";
         case "“求”之后应写受事，例如“求五的平方”；零参数函数直接写函数名。": return "Write the object after “call”, as in “call 5 of square”; a function without parameters is written by its name alone.";
         case "分支之后应写句号或分号收束。": return "A branch must be closed with a period or semicolon.";
         case "分支缺少收组标点。": return "A branch is missing its closing punctuation.";
