@@ -398,7 +398,10 @@ mixin template 中文语句()
     private 节点 分析条件()
     {
         auto 头 = 取();
+        auto 旧禁 = 禁止类型头;
+        禁止类型头 = true;
         auto 条件 = 分析表达式();
+        禁止类型头 = 旧禁;
         bool 有逗号 = false;
         if (遇标("，"))
         {
@@ -433,7 +436,10 @@ mixin template 中文语句()
     private 节点 分析当()
     {
         auto 头 = 取();
+        auto 旧禁 = 禁止类型头;
+        禁止类型头 = true;
         auto 条件 = 分析表达式();
+        禁止类型头 = 旧禁;
         if (遇("时"))
             取();
         bool 有逗号 = false;

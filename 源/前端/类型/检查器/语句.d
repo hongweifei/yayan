@@ -131,6 +131,8 @@ mixin template 语句检查()
         {
             if (n.类型.length > 0)
                 符号.设类型(n.符号, n.类型);
+            else if (n.子.length > 0 && n.子[0].命名类型)
+                符号.设类型(n.符号, 源);
             else if (是表类型(源) && 表元素类型(源).length > 0)
             {
                 符号.设类型(n.符号, 源);
