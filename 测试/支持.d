@@ -1,5 +1,6 @@
 module 支持;
 
+import core.sync.mutex : Mutex;
 import std.algorithm : canFind;
 import std.array : join, split;
 import std.file : exists, getcwd, mkdirRecurse, rmdirRecurse, write;
@@ -12,6 +13,10 @@ version (Windows)
     enum 后缀 = ".exe";
 else
     enum 后缀 = "";
+
+__gshared string 共享项目根;
+__gshared string 共享雅言;
+__gshared string 基础临时;
 
 string 项目根;
 string 雅言;
@@ -26,20 +31,27 @@ struct 结果
     string 可执行;
 }
 
-int 通过;
-int 失败;
+__gshared int 通过;
+__gshared int 失败;
+private __gshared Mutex 计数锁;
+
+shared static this()
+{
+    计数锁 = new Mutex;
+}
 
 bool 初始化测试环境()
 {
-    项目根 = getcwd();
-    雅言 = buildPath(项目根, "构建", "雅言" ~ 后缀);
-    临时 = buildPath(项目根, "构建", "测试", "临时");
-    mkdirRecurse(buildPath(项目根, "构建", "测试"));
-    if (临时.exists)
+    共享项目根 = getcwd();
+    共享雅言 = buildPath(共享项目根, "构建", "雅言" ~ 后缀);
+    基础临时 = buildPath(共享项目根, "构建", "测试", "临时");
+    mkdirRecurse(buildPath(共享项目根, "构建", "测试"));
+    if (基础临时.exists)
     {
-        rmdirRecurse(临时);
+        rmdirRecurse(基础临时);
     }
-    mkdirRecurse(临时);
+    mkdirRecurse(基础临时);
+    准备线程("主");
 
     auto 构建 = 执行(["dub", "build", "--build=release"], 项目根);
     if (构建.码 != 0)
@@ -50,16 +62,31 @@ bool 初始化测试环境()
     return 雅言.exists;
 }
 
+/// 每个套件在自己的线程里运行，临时目录按套件分目录，互不覆盖。
+void 准备线程(string 套件)
+{
+    项目根 = 共享项目根;
+    雅言 = 共享雅言;
+    临时 = buildPath(基础临时, 套件);
+    if (!临时.exists)
+    {
+        mkdirRecurse(临时);
+    }
+}
+
 void 断言(bool 条件, string 说明)
 {
-    if (条件)
+    synchronized (计数锁)
     {
-        通过++;
-    }
-    else
-    {
-        失败++;
-        writeln("失败：", 说明);
+        if (条件)
+        {
+            ++通过;
+        }
+        else
+        {
+            ++失败;
+            writeln("失败：", 说明);
+        }
     }
 }
 
@@ -116,7 +143,7 @@ void 写文本(string 路径, string 内容)
 {
     const 源 = 写源(名, 内容, 带BOM);
     const 可执行 = buildPath(临时, 名 ~ 后缀);
-    auto 参数 = ["编译", 源, "-o", 可执行];
+    auto 参数 = ["编译", 源, "-o", 可执行, "--调试"];
     if (语言 != "中文")
     {
         参数 ~= ["--语言", 语言];
@@ -131,7 +158,7 @@ void 写文本(string 路径, string 内容)
 {
     const 可执行 = buildPath(项目根, "构建", "测试", 名 ~ 后缀);
     const 源 = buildPath(项目根, "示例", 名 ~ ".雅");
-    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行]);
+    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行, "--调试"]);
     if (编译.码 != 0)
     {
         return 结果(编译.码, 编译.输出, false, 源, 可执行);
@@ -144,7 +171,7 @@ void 写文本(string 路径, string 内容)
 {
     const 可执行 = buildPath(项目根, "构建", "测试", "用例_" ~ 名 ~ 后缀);
     const 源 = buildPath(项目根, "测试", "用例", 名 ~ ".雅");
-    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行]);
+    const 编译 = 执行([雅言, "编译", 源, "-o", 可执行, "--调试"]);
     if (编译.码 != 0)
     {
         return 结果(编译.码, 编译.输出, false, 源, 可执行);
