@@ -262,6 +262,7 @@ mixin template 表达式检查()
             case "不等于":
             case "且":
             case "或":
+            case "异或":
                 return 真伪类型;
             default:
                 return 任意类型;

@@ -2192,6 +2192,12 @@ yy_value yy_ne(yy_value a, yy_value b)
     return yy_bool(!e.boolean);
 }
 
+/* 逻辑异或：两个真伪值只有一个成立时为真。 */
+yy_value yy_log_xor(yy_value a, yy_value b)
+{
+    return yy_bool(yy_truth(a) != yy_truth(b));
+}
+
 static void yy_need_order(yy_value a, yy_value b, int ok)
 {
     if (!ok)

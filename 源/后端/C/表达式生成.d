@@ -367,6 +367,7 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             case "大于等于": 调 = "yy_ge"; break;
             case "小于等于": 调 = "yy_le"; break;
             case "等于": 调 = "yy_eq"; break;
+            case "异或": 调 = "yy_log_xor"; break;
             case "不等于": 调 = "yy_ne"; break;
             case "按位与": 调 = "yy_bit_and"; break;
             case "按位或": 调 = "yy_bit_or"; break;
