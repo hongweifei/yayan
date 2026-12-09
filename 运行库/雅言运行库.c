@@ -2170,6 +2170,14 @@ yy_value yy_type_is(yy_value v, const char *type_name)
     return yy_bool(type_name && strcmp(key, type_name) == 0);
 }
 
+/* 细化校验：谓词结果为假时报告类型错误，通过时返回值本身。 */
+yy_value yy_refine(yy_value v, yy_value ok, const char *type_name)
+{
+    if (!yy_truth(ok))
+        yy_error_type("值不符合细化类型“%s”。", type_name ? type_name : "");
+    return yy_retain(v);
+}
+
 yy_value yy_eq(yy_value a, yy_value b)
 {    if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
     {

@@ -5,7 +5,7 @@ import std.stdio;
 import 驱动.构建模式 : 构建模式;
 
 /// 编译器版本号。帮助、版本命令与文档共用同一来源。
-enum 版本号 = "0.34";
+enum 版本号 = "0.35";
 
 version (Windows)
 {

@@ -54,6 +54,22 @@ struct 枚举定义
     string 文件;
 }
 
+/// 一条细化类型定义。基础类型给出取值范围，校验函数给出判定依据。
+/// “编译时”为真表示校验在编译期求值，为假表示在运行时求值。
+struct 细化定义
+{
+    string 名;
+    string 键;
+    string 命名空间;
+    string 基础类型;
+    string 校验函数名;
+    string 校验函数键;
+    bool 编译时;
+    int 行;
+    int 列;
+    string 文件;
+}
+
 /// 一个已声明的名称。语法树只保存编号，类型状态统一保存在符号表。
 struct 符号
 {
@@ -81,6 +97,41 @@ class 符号表
     private string[] 映射顺序;
     private 枚举定义[string] 枚举表;
     private string[] 枚举顺序;
+    private 细化定义[string] 细化表;
+    private string[] 细化顺序;
+
+    /// 登记细化类型；完整键已存在时返回 false。
+    bool 添加细化(细化定义 定义)
+    {
+        auto 键 = 定义.键.length > 0 ? 定义.键 : 定义.名;
+        if (键 in 细化表)
+            return false;
+        定义.键 = 键;
+        细化表[键] = 定义;
+        细化顺序 ~= 键;
+        return true;
+    }
+
+    /// 按登记顺序返回全部细化类型定义。
+    细化定义[] 全部细化()
+    {
+        细化定义[] 结果;
+        结果.reserve(细化顺序.length);
+        foreach (键; 细化顺序)
+            结果 ~= 细化表[键];
+        return 结果;
+    }
+
+    /// 读取细化类型定义。名称按完整键匹配。
+    bool 取细化(string 键, out 细化定义 定义)
+    {
+        if (键 in 细化表)
+        {
+            定义 = 细化表[键];
+            return true;
+        }
+        return false;
+    }
 
     /// 登记记录类型；完整键已存在时返回 false。
     bool 添加记录(记录定义 定义)
