@@ -34,6 +34,7 @@ interface 节点访问者
     void 访问映射定义(ref 节点 n);
     void 访问枚举定义(ref 节点 n);
     void 访问枚举字面(ref 节点 n);
+    void 访问类型判断(ref 节点 n);
 }
 
 void 接受(ref 节点 n, 节点访问者 访问者)
@@ -68,5 +69,6 @@ void 接受(ref 节点 n, 节点访问者 访问者)
         case 节点类.映射定义: 访问者.访问映射定义(n); break;
         case 节点类.枚举定义: 访问者.访问枚举定义(n); break;
         case 节点类.枚举字面: 访问者.访问枚举字面(n); break;
+        case 节点类.类型判断: 访问者.访问类型判断(n); break;
     }
 }

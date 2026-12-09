@@ -2160,9 +2160,16 @@ static int yy_cmp(yy_value a, yy_value b, int *ok)
     return 0;
 }
 
-yy_value yy_eq(yy_value a, yy_value b)
+/* 类型判断：静态度为“任意”的值按运行时类型键比较。
+ * 记录与映射的键存放在容器上，枚举存放案例所属的类型键。 */
+yy_value yy_type_is(yy_value v, const char *type_name)
 {
-    if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
+    const char *key = yy_type_name(&v);
+    return yy_bool(type_name && strcmp(key, type_name) == 0);
+}
+
+yy_value yy_eq(yy_value a, yy_value b)
+{    if (yy_is_num_kind(a.kind) && yy_is_num_kind(b.kind))
     {
         if (yy_is_integer_kind(a.kind) && yy_is_integer_kind(b.kind))
             return yy_bool(yy_cmp_integer(a, b) == 0);

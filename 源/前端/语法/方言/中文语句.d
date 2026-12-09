@@ -37,7 +37,6 @@ mixin template 中文语句()
                 case "如果": return 分析条件();
                 case "当": return 分析当();
                 case "对于": return 分析对于();
-                case "判断": return 分析判断();
                 case "返回": return 分析返回();
                 case "跳出": return 分析跳出();
                 case "继续": return 分析继续();
@@ -135,7 +134,7 @@ mixin template 中文语句()
         string 名;
         try
         {
-            名 = 取名称(["（", "是否为", "为", "变为", "增加", "末尾"]);
+            名 = 取名称(["（", "是", "为", "变为", "增加", "末尾"]);
         }
         catch (编译错误)
         {
@@ -293,7 +292,7 @@ mixin template 中文语句()
         auto 头 = 看();
         auto 名行 = 头.行;
         auto 名列 = 头.列;
-        auto 名 = 取名称(["（", "是否为", 种类]);
+        auto 名 = 取名称(["（", "是", 种类]);
         string 类型;
         if (有括号类型标注())
             类型 = 读括号类型标注();
@@ -572,14 +571,6 @@ mixin template 中文语句()
         return e;
     }
 
-    /// 判断句：判断十七是否为素数。
-    private 节点 分析判断()
-    {
-        auto 调用 = 分析自然判断();
-        结束句();
-        return 调用;
-    }
-
     /// 动宾句：谓语写在受事之前，例如“介绍大黄。”、“作狗“大黄”、“柴犬”。”。
     /// 谓语必须是已登记的用户函数；结果被丢弃，因此只作语句。
     private bool 是动宾句()
@@ -641,7 +632,6 @@ mixin template 中文语句()
             case "记录":
             case "映射":
             case "枚举":
-            case "判断":
             case "真":
             case "假":
             case "空":

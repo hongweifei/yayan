@@ -127,7 +127,6 @@ mixin template 词流状态()
             case "当":
             case "对":
             case "对于":
-            case "判断":
             case "返回":
             case "跳出":
             case "继续":
