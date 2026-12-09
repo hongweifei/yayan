@@ -62,6 +62,19 @@ print s.
 `,
         "英文", "表：1、2,5,ab", "英文：增加句应写成“append 值 to 容器”");
 
+    验证语言输出("英文单条分支",
+        `let a = 5.
+if a > 0, print "pos"; else, print "non-pos".
+let i = 3.
+while i > 0, set i = i - 1.
+print i.
+for i from 1 to 3, print i.
+let xs = table: 1, 2.
+for each x in xs, print x.
+`,
+        "英文", "pos,0,1,2,3,1,2",
+        "英文：控制流只有一条语句时用逗号直接引出语句体");
+
     验证语言输出("英文语句调用",
         `function greet():
     print "hi".
