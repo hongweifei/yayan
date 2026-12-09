@@ -54,7 +54,6 @@ import 前端.词法.标点 : 左分组标, 右分组标;
         "type": "类型",
         "item": "项",
         "set_item": "置项",
-        "append": "追加",
         "get_field": "取字段",
         "set_field": "置字段",
         "map_get": "取映射",

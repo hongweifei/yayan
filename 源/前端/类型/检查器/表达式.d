@@ -236,6 +236,7 @@ mixin template 表达式检查()
         switch (n.名)
         {
             case "加入":
+            case "追加":
             case "加":
                 if (是表类型(左) || 是表类型(右) || 左 == 文类型 || 右 == 文类型)
                     return 文类型;

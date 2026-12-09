@@ -1875,6 +1875,8 @@ yy_value yy_add(yy_value a, yy_value b)
 
 yy_value yy_join(yy_value a, yy_value b)
 {
+    if (a.kind == YY_BIAO && a.array && a.array->is_map)
+        yy_error_type("“追加”需要表，却得到“%s”。", yy_type_name(&a));
     if (a.kind == YY_BIAO && a.array && !a.array->is_map &&
         (!a.array->record_name || a.array->record_name[0] == '\0'))
     {
@@ -2731,14 +2733,6 @@ static yy_value yy_b_setitem(yy_value *a, int n)
     return yy_nil();
 }
 
-static yy_value yy_b_push(yy_value *a, int n)
-{
-    yy_check_arity("追加", n, 2, 2);
-    yy_need_table(a[0], "追加");
-    yy_arr_push(a[0], a[1]);
-    return yy_retain(a[0]);
-}
-
 static double yy_math_arg(const char *fname, yy_value *a)
 {
     if (!yy_is_num_kind(a[0].kind) || a[0].kind == YY_DIZHI)
@@ -3031,7 +3025,6 @@ static const yy_builtin yy_builtins[] = {
     {"类型", 1, 1, yy_b_type},
     {"项", 2, 2, yy_b_item},
     {"置项", 3, 3, yy_b_setitem},
-    {"追加", 2, 2, yy_b_push},
     {"开方", 1, 1, yy_b_sqrt},
     {"绝对值", 1, 1, yy_b_abs},
     {"向下取整", 1, 1, yy_b_floor},
