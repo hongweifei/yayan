@@ -34,7 +34,7 @@ struct 细化值
     string 案例名;
     int 案例序;
 
-    static 细化值 造数(double 值)
+    static 细化值 造数值(double 值)
     {
         细化值 v;
         v.种类 = 0;
@@ -59,7 +59,7 @@ struct 细化值
         return v;
     }
 
-    static 细化值 造文(string 值)
+    static 细化值 造文本(string 值)
     {
         细化值 v;
         v.种类 = 2;
@@ -103,12 +103,12 @@ struct 细化值
         return v;
     }
 
-    bool 是数() const
+    bool 是数值() const
     {
         return 种类 == 0;
     }
 
-    bool 是文() const
+    bool 是文本() const
     {
         return 种类 == 2;
     }
@@ -150,9 +150,9 @@ class 细化求值器
         switch (n.类)
         {
             case 节点类.字面数:
-                return n.有整数值 ? 细化值.造整数(cast(long) n.整数值) : 细化值.造数(n.数);
+                return n.有整数值 ? 细化值.造整数(cast(long) n.整数值) : 细化值.造数值(n.数);
             case 节点类.字面文:
-                return 细化值.造文(n.文);
+                return 细化值.造文本(n.文);
             case 节点类.字面真伪:
                 return 细化值.造真伪(n.布尔);
             case 节点类.表字面:
@@ -320,9 +320,9 @@ class 细化求值器
         switch (n.类)
         {
             case 节点类.字面数:
-                return n.有整数值 ? 细化值.造整数(cast(long) n.整数值) : 细化值.造数(n.数);
+                return n.有整数值 ? 细化值.造整数(cast(long) n.整数值) : 细化值.造数值(n.数);
             case 节点类.字面文:
-                return 细化值.造文(n.文);
+                return 细化值.造文本(n.文);
             case 节点类.字面真伪:
                 return 细化值.造真伪(n.布尔);
             case 节点类.名称:
@@ -351,9 +351,9 @@ class 细化求值器
         auto 值 = 求值表达式(n.子[0], 环境);
         if (n.名 == "负")
         {
-            if (!值.是数())
+            if (!值.是数值())
                 throw new 细化求值异常("“负”需要数。");
-            return 值.整数 ? 细化值.造整数(-值.整数数) : 细化值.造数(-值.数);
+            return 值.整数 ? 细化值.造整数(-值.整数数) : 细化值.造数值(-值.数);
         }
         if (n.名 == "非")
             return 细化值.造真伪(!真伪(值));
@@ -377,8 +377,8 @@ class 细化求值器
         {
             case "加":
             case "加入":
-                if (左.是文() || 右.是文())
-                    return 细化值.造文(文本(左) ~ 文本(右));
+                if (左.是文本() || 右.是文本())
+                    return 细化值.造文本(文本(左) ~ 文本(右));
                 return 算术(n.名, 左, 右, 0);
             case "减":
                 return 算术(n.名, 左, 右, 1);
@@ -391,7 +391,7 @@ class 细化求值器
             case "余":
                 return 算术(n.名, 左, 右, 4);
             case "幂":
-                return 细化值.造数(pow(数(左), 数(右)));
+                return 细化值.造数值(pow(取数值(左), 取数值(右)));
             case "大于":
                 return 细化值.造真伪(比较(左, 右) > 0);
             case "小于":
@@ -412,7 +412,7 @@ class 细化求值器
     /// 整数与整数按整数语义计算，其余按双精度计算。
     private 细化值 算术(string 运算, 细化值 左, 细化值 右, int 种类)
     {
-        if (左.是数() && 右.是数() && 左.整数 && 右.整数)
+        if (左.是数值() && 右.是数值() && 左.整数 && 右.整数)
         {
             auto a = 左.整数数;
             auto b = 右.整数数;
@@ -431,21 +431,21 @@ class 细化求值器
                     return 细化值.造整数(a % b);
             }
         }
-        auto a = 数(左);
-        auto b = 数(右);
+        auto a = 取数值(左);
+        auto b = 取数值(右);
         final switch (种类)
         {
-            case 0: return 细化值.造数(a + b);
-            case 1: return 细化值.造数(a - b);
-            case 2: return 细化值.造数(a * b);
+            case 0: return 细化值.造数值(a + b);
+            case 1: return 细化值.造数值(a - b);
+            case 2: return 细化值.造数值(a * b);
             case 3:
                 if (b == 0)
                     throw new 细化求值异常("校验程序出现除数为零。");
-                return 细化值.造数(trunc(a / b));
+                return 细化值.造数值(trunc(a / b));
             case 4:
                 if (b == 0)
                     throw new 细化求值异常("校验程序出现除数为零。");
-                return 细化值.造数(fmod(a, b));
+                return 细化值.造数值(fmod(a, b));
         }
     }
 
@@ -465,7 +465,7 @@ class 细化求值器
         switch (n.名)
         {
             case "长度":
-                if (实参.length == 1 && 实参[0].是文())
+                if (实参.length == 1 && 实参[0].是文本())
                     return 细化值.造整数(cast(long) 实参[0].文.length);
                 if (实参.length == 1 && 实参[0].种类 == 3)
                     return 细化值.造整数(cast(long) 实参[0].元素.length);
@@ -493,7 +493,7 @@ class 细化求值器
                 break;
             case "枚举名":
                 if (实参.length == 1 && 实参[0].种类 == 5)
-                    return 细化值.造文(实参[0].案例名);
+                    return 细化值.造文本(实参[0].案例名);
                 break;
             case "枚举序":
                 if (实参.length == 1 && 实参[0].种类 == 5)
@@ -501,7 +501,7 @@ class 细化求值器
                 break;
             case "类型":
                 if (实参.length == 1)
-                    return 细化值.造文(类型名(实参[0]));
+                    return 细化值.造文本(类型名(实参[0]));
                 break;
             case "取映射":
                 if (实参.length == 2 && 实参[0].种类 == 6)
@@ -532,23 +532,23 @@ class 细化求值器
                 break;
             case "文本":
                 if (实参.length == 1)
-                    return 细化值.造文(文本(实参[0]));
+                    return 细化值.造文本(文本(实参[0]));
                 break;
             case "数值":
-                if (实参.length == 1 && 实参[0].是数())
-                    return 细化值.造数(数(实参[0]));
+                if (实参.length == 1 && 实参[0].是数值())
+                    return 细化值.造数值(取数值(实参[0]));
                 break;
             case "整数":
                 if (实参.length == 1)
                     return 细化值.造整数(取整(实参[0]));
                 break;
             case "绝对值":
-                if (实参.length == 1 && 实参[0].是数())
-                    return 实参[0].整数 ? 细化值.造整数(实参[0].整数数 < 0 ? -实参[0].整数数 : 实参[0].整数数) : 细化值.造数(数(实参[0]) < 0 ? -数(实参[0]) : 数(实参[0]));
+                if (实参.length == 1 && 实参[0].是数值())
+                    return 实参[0].整数 ? 细化值.造整数(实参[0].整数数 < 0 ? -实参[0].整数数 : 实参[0].整数数) : 细化值.造数值(取数值(实参[0]) < 0 ? -取数值(实参[0]) : 取数值(实参[0]));
                 break;
             case "最大值":
             case "最小值":
-                if (实参.length == 2 && 实参[0].是数() && 实参[1].是数())
+                if (实参.length == 2 && 实参[0].是数值() && 实参[1].是数值())
                 {
                     auto 左 = 比较(实参[0], 实参[1]);
                     auto 取左 = n.名 == "最大值" ? 左 >= 0 : 左 <= 0;
@@ -618,7 +618,7 @@ class 细化求值器
             case 0:
                 if (左.整数 && 右.整数)
                     return 左.整数数 == 右.整数数;
-                return 数(左) == 数(右);
+                return 取数值(左) == 取数值(右);
             case 1:
                 return 左.真伪 == 右.真伪;
             case 2:
@@ -656,25 +656,25 @@ class 细化求值器
         return 值.真伪;
     }
 
-    private double 数(细化值 值)
+    private double 取数值(细化值 值)
     {
-        if (!值.是数())
+        if (!值.是数值())
             throw new 细化求值异常("此处需要数。");
         return 值.整数 ? cast(double) 值.整数数 : 值.数;
     }
 
     private long 取整(细化值 值)
     {
-        if (!值.是数())
+        if (!值.是数值())
             throw new 细化求值异常("此处需要整数。");
         return 值.整数 ? 值.整数数 : cast(long) 值.数;
     }
 
     private string 文本(细化值 值)
     {
-        if (值.是文())
+        if (值.是文本())
             return 值.文;
-        if (值.是数())
+        if (值.是数值())
             return 值.整数 ? to!string(值.整数数) : to!string(值.数);
         if (值.种类 == 1)
             return 值.真伪 ? "真" : "假";
@@ -683,7 +683,7 @@ class 细化求值器
 
     private int 比较(细化值 左, 细化值 右)
     {
-        if (左.是文() || 右.是文())
+        if (左.是文本() || 右.是文本())
         {
             auto a = 文本(左);
             auto b = 文本(右);
@@ -691,8 +691,8 @@ class 细化求值器
         }
         if (左.整数 && 右.整数)
             return 左.整数数 < 右.整数数 ? -1 : 左.整数数 > 右.整数数 ? 1 : 0;
-        auto a = 数(左);
-        auto b = 数(右);
+        auto a = 取数值(左);
+        auto b = 取数值(右);
         return a < b ? -1 : a > b ? 1 : 0;
     }
 }

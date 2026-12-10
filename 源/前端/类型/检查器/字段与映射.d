@@ -181,13 +181,13 @@ mixin template 字段与映射检查()
         if (n.子.length != 1)
         {
             类型错误(n, "“映射长度”需要一个映射参数。");
-            return 数类型;
+            return 数值类型;
         }
         auto 映射 = 解开细化类型(尝试推断(n.子[0]));
         string 键类型;
         string 值类型;
         取映射键值类型(映射, 键类型, 值类型, n.子[0], "映射长度");
-        return 数类型;
+        return 数值类型;
     }
 
     private string 推断映射键值(ref 节点 n, bool 取键)

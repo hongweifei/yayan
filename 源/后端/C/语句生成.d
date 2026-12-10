@@ -8,7 +8,7 @@ import 后端.C.表达式生成;
 import 后端.C.字面量 : C字符串;
 import 前端.语法.节点访问者 : 接受;
 import 前端.语法.语法树;
-import 语言.类型 : 是表类型, 文类型, 任意类型;
+import 语言.类型 : 是表类型, 文本类型, 任意类型;
 
 /// 语句生成：块、声明、赋值、输出、条件、循环、返回与跳转。
 class C语句生成器 : C表达式生成器
@@ -163,7 +163,7 @@ class C语句生成器 : C表达式生成器
         {
             auto c = 查变量(n.名);
             auto 右 = n.子[0].子[1];
-            if (是文本转换右值(右))
+            if (是文本本转换右值(右))
             {
                 auto 值 = 求值(*当前缓冲, 右.子[0]);
                 发射(*当前缓冲, "yy_text_append_text(&" ~ c ~ ", " ~ 值 ~ ");");
@@ -192,14 +192,14 @@ class C语句生成器 : C表达式生成器
             return false;
         if (二元.子[0].符号 != n.符号)
             return false;
-        if (二元.子[0].类型.length > 0 && 二元.子[0].类型 != 文类型 &&
+        if (二元.子[0].类型.length > 0 && 二元.子[0].类型 != 文本类型 &&
             二元.子[0].类型 != 任意类型)
             return false;
         return 可原地追加右值(二元.子[1]);
     }
 
     /// 识别无副作用的内置文本转换调用。
-    bool 是文本转换右值(ref 节点 n)
+    bool 是文本本转换右值(ref 节点 n)
     {
         if (n.类 != 节点类.调用 || n.名 != "文本" || n.子.length != 1)
             return false;
@@ -228,7 +228,7 @@ class C语句生成器 : C表达式生成器
             case 节点类.名称:
                 return true;
             case 节点类.调用:
-                return 是文本转换右值(n);
+                return 是文本本转换右值(n);
             default:
                 return false;
         }
