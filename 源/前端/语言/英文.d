@@ -75,6 +75,8 @@ import 前端.词法.标点 : 左分组标, 右分组标;
         "max": "最大值",
         "min": "最小值",
         "input": "输入",
+    "command_line_arguments": "命令行参数",
+    "command_line_argument_count": "命令行参数个数",
         "random": "随机数",
         "assert": "断言",
         "pi": "圆周率",

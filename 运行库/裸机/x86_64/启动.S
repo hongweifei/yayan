@@ -15,6 +15,8 @@ _start:
     leaq stack_top(%rip), %rsp
     xorq %rbp, %rbp
     call __libc_init_array
+    xorl %edi, %edi
+    xorl %esi, %esi
     call main
     movl %eax, %edi
     call yy_baremetal_finish

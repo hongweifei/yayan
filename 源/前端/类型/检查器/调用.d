@@ -144,6 +144,10 @@ mixin template 调用检查()
                 return 文本类型;
             case "随机数":
                 return 数值类型;
+            case "命令行参数个数":
+                return 数值类型;
+            case "命令行参数":
+                return 表类型;
             case "断言":
                 if (n.子.length > 0)
                     尝试推断(n.子[0]);

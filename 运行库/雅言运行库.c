@@ -125,6 +125,74 @@ static char *yy_platform_stack_bottom(char *栈顶)
 
 /* 本节之外不得直接调用 stdout、stderr、malloc、realloc、free、exit、abort、rand、srand、time。 */
 
+/* ===== 命令行参数 =====
+ * 主函数把系统传入的参数交给运行库；参数个数与下标都从一算起，程序名不计入。 */
+static int yy_argument_count;
+static char **yy_arguments;
+
+#ifdef _WIN32
+/* 系统的参数表是本地代码页，统一转成 UTF-8，参数在进程存续期间一直保留。 */
+static char *yy_argument_utf8(const char *源)
+{
+    int 宽数 = MultiByteToWideChar(CP_ACP, 0, 源, -1, NULL, 0);
+    wchar_t *宽;
+    int 字节数;
+    char *结果;
+    if (宽数 <= 0)
+        return (char *)源;
+    宽 = (wchar_t *)yy_platform_alloc(sizeof(wchar_t) * (size_t)宽数);
+    if (!宽)
+        return (char *)源;
+    if (MultiByteToWideChar(CP_ACP, 0, 源, -1, 宽, 宽数) <= 0)
+    {
+        yy_platform_free(宽);
+        return (char *)源;
+    }
+    字节数 = WideCharToMultiByte(CP_UTF8, 0, 宽, -1, NULL, 0, NULL, NULL);
+    if (字节数 <= 0)
+    {
+        yy_platform_free(宽);
+        return (char *)源;
+    }
+    结果 = (char *)yy_platform_alloc((size_t)字节数);
+    if (!结果)
+    {
+        yy_platform_free(宽);
+        return (char *)源;
+    }
+    WideCharToMultiByte(CP_UTF8, 0, 宽, -1, 结果, 字节数, NULL, NULL);
+    yy_platform_free(宽);
+    return 结果;
+}
+#endif
+
+void yy_set_arguments(int argc, char **argv)
+{
+#ifdef _WIN32
+    int i;
+    char **表;
+    if (argc <= 0 || !argv)
+    {
+        yy_argument_count = 0;
+        yy_arguments = argv;
+        return;
+    }
+    表 = (char **)yy_platform_alloc(sizeof(char *) * (size_t)argc);
+    if (!表)
+    {
+        yy_argument_count = argc - 1;
+        yy_arguments = argv;
+        return;
+    }
+    for (i = 0; i < argc; ++i)
+        表[i] = yy_argument_utf8(argv[i]);
+    yy_argument_count = argc - 1;
+    yy_arguments = 表;
+#else
+    yy_argument_count = argc > 0 ? argc - 1 : 0;
+    yy_arguments = argv;
+#endif
+}
 /* ===== 栈保护 =====
  * 进入函数时比较栈指针与栈底，余量不足时报告调用栈溢出。
  * 平台给不出栈底时改用编译期预算 YY_STACK_BUDGET_BYTES。
@@ -3138,6 +3206,25 @@ static yy_value yy_b_memory_barrier(yy_value *a, int n)
     return yy_nil();
 }
 
+static yy_value yy_b_command_argument_count(yy_value *a, int n)
+{
+    yy_check_arity("命令行参数个数", n, 0, 0);
+    (void)a;
+    return yy_num((double)yy_argument_count);
+}
+
+static yy_value yy_b_command_arguments(yy_value *a, int n)
+{
+    yy_value 表;
+    int i;
+    yy_check_arity("命令行参数", n, 0, 0);
+    (void)a;
+    表 = yy_arr_new();
+    for (i = 0; i < yy_argument_count; ++i)
+        yy_arr_push(表, yy_text(yy_arguments[i + 1]));
+    return 表;
+}
+
 static const yy_builtin yy_builtins[] = {
     {"长度", 1, 1, yy_b_len},
     {"文本", 1, 1, yy_b_text},
@@ -3175,6 +3262,8 @@ static const yy_builtin yy_builtins[] = {
     {"读端口双字", 1, 1, yy_b_port_read32},
     {"写端口双字", 2, 2, yy_b_port_write32},
     {"内存屏障", 0, 0, yy_b_memory_barrier},
+    {"命令行参数个数", 0, 0, yy_b_command_argument_count},
+    {"命令行参数", 0, 0, yy_b_command_arguments},
 };
 
 yy_value yy_call(const char *name, yy_value *args, int argc)

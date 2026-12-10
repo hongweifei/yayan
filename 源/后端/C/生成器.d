@@ -167,10 +167,11 @@ class C生成器 : C语句生成器
         入域();
 
         auto b = appender!string;
-        发射(b, "int main(void)");
+        发射(b, "int main(int argc, char **argv)");
         发射(b, "{");
         缩进层++;
         发射(b, "yy_init();");
+        发射(b, "yy_set_arguments(argc, argv);");
         根标记 = 开标记(b);
         foreach (ref n; 程序.子)
         {
