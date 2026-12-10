@@ -34,3 +34,11 @@ configuration "基准" {
     sourcePaths "基准"
     mainSourceFile "基准/主程序.d"
 }
+
+configuration "打包" {
+    targetType "executable"
+    targetName "雅言打包"
+    targetPath "构建/工具"
+    sourcePaths "工具"
+    mainSourceFile "工具/打包.d"
+}

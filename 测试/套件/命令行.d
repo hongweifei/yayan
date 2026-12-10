@@ -1,7 +1,7 @@
 module 套件.命令行;
 
 import std.algorithm : all, canFind;
-import std.file : exists, readText;
+import std.file : copy, exists, mkdirRecurse, readText;
 import std.json : parseJSON;
 import std.path : buildPath;
 import std.string : strip;
@@ -507,4 +507,17 @@ void 测试命令行()
     const 英文检查 = 执行([雅言, "check", 检查错误源, "--language", "chinese"]);
     断言(英文检查.码 == 1 && 英文检查.输出.canFind("类型不匹配"),
          "命令行：check 与 --language 英文写法应可用");
+    // 发行布局：可执行文件与标准库目录相邻时应能解析标准库。
+    const 布局区 = buildPath(临时, "发行布局");
+    mkdirRecurse(buildPath(布局区, "标准库"));
+    copy(雅言, buildPath(布局区, "雅言" ~ 后缀));
+    copy(buildPath(项目根, "标准库", "数学.雅"), buildPath(布局区, "标准库", "工具.雅"));
+    写文本(buildPath(布局区, "布局.雅"), `引入《工具》。
+输出求三的阶乘。
+`);
+    const 布局检查 = 执行([buildPath(布局区, "雅言" ~ 后缀), "检查", buildPath(布局区, "布局.雅")]);
+    断言(布局检查.码 == 0, "命令行：可执行文件与标准库相邻时应能解析标准库");
+
+    const 打包构建 = 执行(["dub", "build", "--config=打包"], 项目根);
+    断言(打包构建.码 == 0, "命令行：打包配置应能编译");
 }
