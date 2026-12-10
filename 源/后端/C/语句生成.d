@@ -116,6 +116,33 @@ class C语句生成器 : C表达式生成器
         发射(b, "continue;");
     }
 
+    /// 判断一个表达式是不是对当前函数的直接调用，且实参与形参个数一致。
+    private bool 是自尾调用(ref 节点 调用)
+    {
+        if (调用.类 != 节点类.调用)
+            return false;
+        if (当前函数键.length == 0 || 函数标识(调用) != 当前函数键)
+            return false;
+        return 调用.子.length == 当前参数名.length;
+    }
+
+    /// 生成自尾调用：求值并保留实参，释放本层作用域，把实参写回形参后跳回函数入口。
+    private void 生成尾调用(ref Appender!string b, ref 节点 调用)
+    {
+        string[] 实参;
+        foreach (a; 调用.子)
+        {
+            auto 值 = 求值(b, a);
+            auto 临时 = 新临时();
+            发射(b, "yy_value " ~ 临时 ~ " = yy_retain(" ~ 值 ~ ");");
+            实参 ~= 临时;
+        }
+        发射(b, "yy_scope_release(" ~ 根标记 ~ ");");
+        foreach (i, p; 当前参数名)
+            发射(b, p ~ " = " ~ 实参[i] ~ ";");
+        发射(b, "goto " ~ 尾重入标签 ~ ";");
+    }
+
     /// 生成返回语句：先取得返回值的独立所有权，再释放当前函数的全部局部值。
     protected void 生成返回(ref Appender!string b, string 值)
     {
@@ -334,6 +361,11 @@ class C语句生成器 : C表达式生成器
 
     void 访问返回(ref 节点 n)
     {
+        if (尾重入标签.length > 0 && 是自尾调用(n.子[0]))
+        {
+            生成尾调用(*当前缓冲, n.子[0]);
+            return;
+        }
         auto v = 求值(*当前缓冲, n.子[0]);
         生成返回(*当前缓冲, v);
     }

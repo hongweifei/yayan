@@ -82,19 +82,47 @@ class C生成器 : C语句生成器
         foreach (p; f.名表)
             参名 ~= 新变量(p);
 
-        发射(b, "static yy_value " ~ 函数名[函数标识(f)] ~ "(" ~ 函数签名(参名, true) ~ ")");
+        当前函数键 = 函数标识(f);
+        当前参数名 = 参名;
+        bool 有尾调用 = 含自尾调用(f.子[0].子, 当前函数键, 参名.length);
+
+        发射(b, "static yy_value " ~ 函数名[当前函数键] ~ "(" ~ 函数签名(参名, true) ~ ")");
         发射(b, "{");
         缩进层++;
         发射(b, "yy_enter_function(" ~ C字符串(函数显示名(f)) ~ ");");
-        根标记 = 开标记(b);
-        foreach (p; 参名)
+        if (有尾调用)
         {
-            发射(b, "yy_retain(" ~ p ~ ");");
-            发射(b, "yy_scope_bind(&" ~ p ~ ");");
+            // 自尾调用复用同一个栈帧：形参只保留一次，循环体内重新绑定，
+            // 尾调用处释放本层作用域后跳回标签。
+            尾重入标签 = "reenter_" ~ 函数名[当前函数键];
+            foreach (p; 参名)
+                发射(b, "yy_retain(" ~ p ~ ");");
+            发射(b, "for (;;)");
+            发射(b, "{");
+            缩进层++;
+            发射(b, 尾重入标签 ~ ":;");
+            根标记 = 开标记(b);
+            foreach (p; 参名)
+                发射(b, "yy_scope_bind(&" ~ p ~ ");");
+            foreach (ref s; f.子[0].子)
+                生成语句(b, s);
+            关标记(b, 根标记);
+            发射(b, "break;");
+            缩进层--;
+            发射(b, "}");
         }
-        foreach (ref s; f.子[0].子)
-            生成语句(b, s);
-        关标记(b, 根标记);
+        else
+        {
+            根标记 = 开标记(b);
+            foreach (p; 参名)
+            {
+                发射(b, "yy_retain(" ~ p ~ ");");
+                发射(b, "yy_scope_bind(&" ~ p ~ ");");
+            }
+            foreach (ref s; f.子[0].子)
+                生成语句(b, s);
+            关标记(b, 根标记);
+        }
         发射(b, "yy_leave_function();");
         发射(b, "return yy_nil();");
         缩进层--;
@@ -102,6 +130,29 @@ class C生成器 : C语句生成器
         出域();
 
         return b.data ~ "\n";
+    }
+
+    /// 语句组里是否含有对自身的尾调用，决定生成函数时要不要加尾调用循环。
+    private bool 含自尾调用(节点[] 语句, string 函数键, size_t 参数个数)
+    {
+        foreach (ref 语句节点; 语句)
+        {
+            if (含自尾调用(语句节点, 函数键, 参数个数))
+                return true;
+        }
+        return false;
+    }
+
+    private bool 含自尾调用(ref 节点 n, string 函数键, size_t 参数个数)
+    {
+        if (n.类 == 节点类.返回 && n.子.length == 1)
+        {
+            auto 值 = n.子[0];
+            if (值.类 == 节点类.调用 && 函数标识(值) == 函数键 &&
+                值.子.length == 参数个数)
+                return true;
+        }
+        return 含自尾调用(n.子, 函数键, 参数个数);
     }
 
     /// 调用栈显示源级限定名，便于在跨模块错误中定位函数。

@@ -37,6 +37,10 @@ class C生成基础
     protected string[] 标记栈;
     protected 循环上下文[] 循环栈;
     protected string 根标记;
+    /// 当前生成函数的函数键、参数 C 名与自尾调用的重入标签。
+    protected string 当前函数键;
+    protected string[] 当前参数名;
+    protected string 尾重入标签;
     protected int 缩进层;
     /// 调试构建时在语句前写入 #line，让 C 工具链与调试器回到雅言源位置。
     protected bool 行映射;
@@ -144,6 +148,9 @@ class C生成基础
         标记栈 = null;
         循环栈 = null;
         根标记 = null;
+        当前函数键 = null;
+        当前参数名 = null;
+        尾重入标签 = null;
         缩进层 = 0;
     }
 
