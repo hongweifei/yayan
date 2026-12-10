@@ -1,7 +1,7 @@
 module 套件.命令行;
 
 import std.algorithm : all, canFind;
-import std.file : copy, exists, mkdirRecurse, readText;
+import std.file : copy, exists, mkdirRecurse, read, readText;
 import std.json : parseJSON;
 import std.path : buildPath;
 import std.string : strip;
@@ -11,7 +11,7 @@ import 支持;
 void 测试命令行()
 {
     auto 版本输出 = 执行([雅言, "版本"]);
-    断言(版本输出.码 == 0 && 版本输出.输出.strip() == "雅言编译器 0.44", "命令行：版本号应为 0.44");
+    断言(版本输出.码 == 0 && 版本输出.输出.strip() == "雅言编译器 0.45", "命令行：版本号应为 0.45");
 
     auto 帮助输出 = 执行([雅言, "帮助"]);
     const 帮助文本 = 帮助输出.输出;
@@ -517,7 +517,31 @@ void 测试命令行()
 `);
     const 布局检查 = 执行([buildPath(布局区, "雅言" ~ 后缀), "检查", buildPath(布局区, "布局.雅")]);
     断言(布局检查.码 == 0, "命令行：可执行文件与标准库相邻时应能解析标准库");
-
     const 打包构建 = 执行(["dub", "build", "--config=打包"], 项目根);
     断言(打包构建.码 == 0, "命令行：打包配置应能编译");
+    // 交叉目标：平台名解析与 zig 交叉编译。
+    const 交叉源 = 写源("交叉", `输出“甲”。` ~ "\n");
+    const 无目标 = 执行([雅言, "编译", 交叉源, "--目标", "plan9-x86"]);
+    断言(无目标.码 == 1 && 无目标.输出.canFind("未知的编译目标"),
+         "命令行：未知编译目标应报告");
+
+    const 交叉输出 = 临时 ~ "交叉版";
+    auto zig = 执行(["zig", "version"]);
+    if (zig.码 == 0)
+    {
+        const 交叉编译 = 执行([雅言, "编译", 交叉源, "--目标", "linux-x86_64", "-o", 交叉输出]);
+        断言(交叉编译.码 == 0 && 交叉输出.exists, "命令行：交叉目标应生成可执行文件");
+        if (交叉输出.exists)
+        {
+            const 字节 = cast(const(ubyte)[]) read(交叉输出);
+            断言(字节.length > 4 && 字节[0] == 0x7F && 字节[1] == 'E' && 字节[2] == 'L' && 字节[3] == 'F',
+                 "命令行：交叉目标应生成目标平台格式");
+        }
+    }
+    else
+    {
+        const 缺Zig = 执行([雅言, "编译", 交叉源, "--目标", "linux-x86_64", "-o", 交叉输出]);
+        断言(缺Zig.码 == 1 && 缺Zig.输出.canFind("zig"),
+             "命令行：缺少 zig 时交叉编译应报告");
+    }
 }

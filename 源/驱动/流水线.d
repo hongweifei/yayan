@@ -2,7 +2,7 @@ module 驱动.流水线;
 
 import std.file : exists, getcwd, mkdirRecurse, remove, tempDir, thisExePath, write;
 import std.format : format;
-import std.path : absolutePath, buildPath, dirName, setExtension;
+import std.path : absolutePath, buildPath, dirName, setExtension, stripExtension;
 import std.process : environment, execute;
 import std.random : uniform;
 import std.stdio;
@@ -14,7 +14,8 @@ import 前端.编译状态 : 包规则;
 import 前端.语法.语法树JSON : 转JSON;
 import 驱动.构建模式 : 构建模式;
 import 驱动.命令行;
-import 驱动.平台 : 默认可执行文件;
+import 驱动.平台 : 默认可执行文件, 可执行后缀;
+import 驱动.目标 : 编译目标, 解析目标;
 import 驱动.工具链;
 import 驱动.裸机 : 编译裸机;
 
@@ -50,7 +51,7 @@ private void 清理临时C(bool 临时, string C文件)
 int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保留C = false,
     string[][string] 包搜索路径 = null, string 语言 = "中文",
     构建模式 模式 = 构建模式.标准, 包规则[string] 包规则表 = null,
-    string 根包名 = "")
+    string 根包名 = "", string 目标名 = "宿主")
 {
     if (!exists(源文件))
     {
@@ -85,19 +86,30 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
     scope (exit)
         清理临时C(临时, C文件);
 
-    auto 编 = 找C编译器();
+    auto 目标 = 解析目标(目标名);
+    auto 编 = 找编译工具(目标);
     if (编.路径.length == 0)
     {
         stderr.writeln("未找到 C 编译器（clang、gcc、cc、tcc 或 cl）。");
         return 1;
     }
 
-    auto 命令 = 编译命令(编, C文件, 输出, 模式);
+    auto 命令 = 编译命令(编, C文件, 输出, 模式, 目标);
+    // zig 的缓存默认写到用户目录；统一放到临时目录，避免权限问题。
+    string[string] 子环境;
+    if (目标.交叉)
+    {
+        子环境 = environment.toAA;
+        if (("ZIG_LOCAL_CACHE_DIR" in 子环境) is null)
+            子环境["ZIG_LOCAL_CACHE_DIR"] = buildPath(tempDir(), "雅言-zig-缓存");
+        if (("ZIG_GLOBAL_CACHE_DIR" in 子环境) is null)
+            子环境["ZIG_GLOBAL_CACHE_DIR"] = buildPath(tempDir(), "雅言-zig-全局缓存");
+    }
     int 状态;
     string 编译器输出;
     try
     {
-        auto r = execute(命令);
+        auto r = execute(命令, 子环境);
         状态 = r.status;
         编译器输出 = r.output;
     }
@@ -125,8 +137,10 @@ int 命令编译(string[] 参数)
         auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "iso");
         return 编译裸机(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, o.语言, o.模式);
     }
-    auto 输出 = o.输出.length > 0 ? o.输出 : 默认可执行文件(o.源文件);
-    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言, o.模式);
+    auto 目标 = 解析目标(o.目标);
+    auto 输出 = o.输出.length > 0 ? o.输出 : stripExtension(o.源文件) ~ 目标.后缀;
+    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), o.保留C, null, o.语言, o.模式,
+        null, "", 目标.名);
 }
 
 int 命令转译(string[] 参数)

@@ -2,13 +2,14 @@ module 驱动.项目命令;
 
 import std.algorithm.sorting : sort;
 import std.file : SpanMode, dirEntries, exists, getcwd, isDir, isFile;
-import std.path : buildPath, extension, setExtension;
+import std.path : buildPath, extension, setExtension, stripExtension;
 import std.process : Config, spawnProcess, wait;
 import std.stdio : stderr, stdin, stdout, writeln;
 
 import 基础.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
 import 驱动.构建模式 : 构建模式;
 import 驱动.平台 : 可执行后缀;
+import 驱动.目标 : 解析目标;
 import 驱动.流水线 : 编译到, 搜索路径;
 import 驱动.裸机 : 编译裸机, 裸机配置文本, 运行裸机;
 import 驱动.项目清单 : 读项目, 找项目清单, 项目自身模块路径, 项目包搜索路径;
@@ -50,13 +51,12 @@ private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数
                 throw new Exception("“--目标”只用于构建、运行与测试。");
             if (i + 1 >= 参数.length)
                 throw new Exception("“--目标”之后应写目标名称。");
-            选项.目标 = 参数[++i];
-            if (选项.目标 == "host")
-                选项.目标 = "宿主";
-            else if (选项.目标 == "bare")
-                选项.目标 = "裸机";
-            if (选项.目标 != "宿主" && 选项.目标 != "裸机")
-                throw new Exception("“--目标”只支持“宿主”与“裸机”，英文写 host 与 bare。");
+            auto 值 = 参数[++i];
+            if (值 == "host")
+                值 = "宿主";
+            else if (值 == "bare")
+                值 = "裸机";
+            选项.目标 = 解析目标(值).名;
         }
         else if (项 == "--强制" || 项 == "--force")
             选项.强制 = true;
@@ -116,15 +116,18 @@ private int 执行构建(项目配置 项目, string 入口, string 输出, stri
             项目包搜索路径(项目), 项目包规则(项目), 项目.名称, 项目.裸机);
     else
         状态 = 编译到(入口, 输出, 模块路径, 保留C, 项目包搜索路径(项目), 项目.语言, 模式,
-            项目包规则(项目), 项目.名称);
+            项目包规则(项目), 项目.名称, 目标);
     if (状态 == 0)
         写缓存(项目, 缓存类别, 摘要);
     return 状态;
 }
 
-private string 目标输出(string 输出, string 目标)
+private string 目标输出(string 输出, string 目标名)
 {
-    return 目标 == "裸机" ? setExtension(输出, "iso") : 输出;
+    auto 目标 = 解析目标(目标名);
+    if (目标.裸机)
+        return setExtension(输出, "iso");
+    return stripExtension(输出) ~ 目标.后缀;
 }
 
 private int 运行程序(项目配置 项目, string 输出, string[] 参数)
@@ -159,6 +162,12 @@ int 命令构建(string[] 参数)
 int 命令运行(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, true, false, true);
+    auto 目标 = 解析目标(选项.目标);
+    if (目标.交叉)
+    {
+        stderr.writeln("目标“" ~ 目标.名 ~ "”是交叉编译目标，生成的可执行文件不能在本机运行。");
+        return 1;
+    }
     auto 项目 = 加载项目(选项.清单);
     if (选项.目标 == "裸机" && 选项.程序参数.length > 0)
     {
@@ -178,6 +187,12 @@ int 命令运行(string[] 参数)
 int 命令测试(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, false, false, true);
+    auto 目标 = 解析目标(选项.目标);
+    if (目标.交叉)
+    {
+        stderr.writeln("目标“" ~ 目标.名 ~ "”是交叉编译目标，生成的可执行文件不能在本机运行。");
+        return 1;
+    }
     auto 项目 = 加载项目(选项.清单);
     if (!exists(项目.测试入口) || !isFile(项目.测试入口))
     {

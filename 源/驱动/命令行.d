@@ -3,9 +3,10 @@ module 驱动.命令行;
 import std.stdio;
 
 import 驱动.构建模式 : 构建模式;
+import 驱动.目标 : 解析目标;
 
 /// 编译器版本号。帮助、版本命令与文档共用同一来源。
-enum 版本号 = "0.44";
+enum 版本号 = "0.45";
 
 /// 命令的英文写法与中文规范名。命令行两种写法都接受。
 immutable string[string] 命令别名 = [
@@ -87,6 +88,7 @@ void 打印帮助()
     writeln("  源文件首行也可写“#语言 中文”等指令覆盖默认语言。");
     writeln("  “--目标 裸机”生成 x86_64 + Limine 的 ISO，需安装 clang、PIC 版 picolibc、Limine 与 xorriso。");
     writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug。");
+    writeln("  交叉编译目标写“--目标 系统-架构”：linux-x86_64、linux-aarch64、macos-x86_64、macos-arm64、windows-x86_64、windows-aarch64，需要 zig。");
 }
 
 struct 选项
@@ -122,13 +124,12 @@ struct 选项
         {
             if (i + 1 >= 参数.length)
                 throw new Exception("“--目标”之后应写目标名称。");
-            o.目标 = 参数[++i];
-            if (o.目标 == "host")
-                o.目标 = "宿主";
-            else if (o.目标 == "bare")
-                o.目标 = "裸机";
-            if (o.目标 != "宿主" && o.目标 != "裸机")
-                throw new Exception("“--目标”只支持“宿主”与“裸机”，英文写 host 与 bare。");
+            auto 值 = 参数[++i];
+            if (值 == "host")
+                值 = "宿主";
+            else if (值 == "bare")
+                值 = "裸机";
+            o.目标 = 解析目标(值).名;
         }
         else if (a == "--保留C" || a == "--keep-c")
             o.保留C = true;
