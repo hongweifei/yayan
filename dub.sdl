@@ -1,7 +1,11 @@
 name "yayan"
 description "雅言编译器"
 
+// LDC 把模块引用写成含中文的弱别名，MSVC 链接器按本地代码页解析会失配；
+// Windows 上让 LDC 用自己的 LLD 链接。DMD 不受影响。
+
 configuration "application" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言"
     targetPath "构建"
@@ -11,6 +15,7 @@ configuration "application" {
 }
 
 configuration "unittest" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言测试"
     targetPath "构建/测试"
@@ -20,6 +25,7 @@ configuration "unittest" {
 }
 
 configuration "更新快照" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "更新快照"
     targetPath "构建/测试"
@@ -28,6 +34,7 @@ configuration "更新快照" {
 }
 
 configuration "基准" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言基准"
     targetPath "构建/基准"
@@ -36,6 +43,7 @@ configuration "基准" {
 }
 
 configuration "打包" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言打包"
     targetPath "构建/工具"
@@ -45,6 +53,7 @@ configuration "打包" {
 }
 
 configuration "交叉构建" {
+    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言交叉构建"
     targetPath "构建/工具"
