@@ -41,4 +41,14 @@ configuration "打包" {
     targetPath "构建/工具"
     sourcePaths "工具"
     mainSourceFile "工具/打包.d"
+    excludedSourceFiles "工具/交叉构建.d"
+}
+
+configuration "交叉构建" {
+    targetType "executable"
+    targetName "雅言交叉构建"
+    targetPath "构建/工具"
+    sourcePaths "工具"
+    mainSourceFile "工具/交叉构建.d"
+    excludedSourceFiles "工具/打包.d"
 }
