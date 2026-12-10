@@ -110,10 +110,23 @@ mixin template 类型规则检查()
         return -1;
     }
 
+    /// 细化类型按其基础类型参与字段访问与类型判断。
+    private string 解开细化类型(string 类型)
+    {
+        for (;;)
+        {
+            细化定义 细化;
+            if (!符号.取细化(类型, 细化))
+                return 类型;
+            类型 = 细化.基础类型;
+        }
+    }
+
     /// 同时支持具名记录与字面量推断出的结构记录。
     private bool 取记录字段(string 记录, string 字段, out string 字段类型, out int 位置,
         ref 节点 来源)
     {
+        记录 = 解开细化类型(记录);
         记录定义 定义;
         if (符号.取记录(记录, 定义))
         {

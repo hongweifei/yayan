@@ -4,6 +4,8 @@ import std.conv : to;
 import std.math : fmod, pow, trunc;
 
 import 前端.编译状态 : 编译上下文;
+import 前端.语义.符号表 : 记录定义;
+import 语言.类型 : 映射类型;
 import 前端.语法.语法树;
 
 /// 编译期求值遇到无法处理的写法。调用方把它转成带位置的类型诊断。
@@ -15,7 +17,7 @@ class 细化求值异常 : Exception
     }
 }
 
-/// 编译期校验用的值。种类：0 数，1 真伪，2 文。
+/// 编译期校验用的值。种类：0 数，1 真伪，2 文，3 表，4 记录，5 枚举，6 映射。
 /// 整数族保留整数语义，取余与除法向零截断。
 struct 细化值
 {
@@ -25,6 +27,12 @@ struct 细化值
     long 整数数;
     bool 真伪;
     string 文;
+    /// 表与记录的字段值、枚举的载荷、映射的键值对（键值交替）。
+    细化值[] 元素;
+    string 记录名;
+    string 枚举名;
+    string 案例名;
+    int 案例序;
 
     static 细化值 造数(double 值)
     {
@@ -59,6 +67,42 @@ struct 细化值
         return v;
     }
 
+    static 细化值 造表(细化值[] 元素)
+    {
+        细化值 v;
+        v.种类 = 3;
+        v.元素 = 元素;
+        return v;
+    }
+
+    static 细化值 造记录(string 记录名, 细化值[] 字段)
+    {
+        细化值 v;
+        v.种类 = 4;
+        v.记录名 = 记录名;
+        v.元素 = 字段;
+        return v;
+    }
+
+    static 细化值 造枚举(string 枚举名, string 案例名, int 案例序, 细化值[] 载荷)
+    {
+        细化值 v;
+        v.种类 = 5;
+        v.枚举名 = 枚举名;
+        v.案例名 = 案例名;
+        v.案例序 = 案例序;
+        v.元素 = 载荷;
+        return v;
+    }
+
+    static 细化值 造映射(细化值[] 键值)
+    {
+        细化值 v;
+        v.种类 = 6;
+        v.元素 = 键值;
+        return v;
+    }
+
     bool 是数() const
     {
         return 种类 == 0;
@@ -75,11 +119,13 @@ struct 细化值
 class 细化求值器
 {
     private 节点[string] 函数表;
+    private 编译上下文 上下文;
     private int 深度;
     private long 步数;
 
     this(编译上下文 上下文)
     {
+        this.上下文 = 上下文;
         foreach (文件, 函数集; 上下文.模块函数集)
         {
             foreach (f; 函数集)
@@ -93,22 +139,57 @@ class 细化求值器
     /// 用字面量实参执行校验函数。编译时校验只接受字面量。
     bool 校验字面量(string 函数键, ref 节点 值)
     {
-        细化值 实参;
-        switch (值.类)
+        细化值[string] 空环境;
+        auto 实参 = 字面量值(值, 空环境);
+        return 校验(函数键, 实参);
+    }
+
+    /// 把字面量转换为编译期值。聚合字面量按元素顺序递归求值。
+    private 细化值 字面量值(ref 节点 n, 细化值[string] 环境)
+    {
+        switch (n.类)
         {
             case 节点类.字面数:
-                实参 = 值.有整数值 ? 细化值.造整数(cast(long) 值.整数值) : 细化值.造数(值.数);
-                break;
+                return n.有整数值 ? 细化值.造整数(cast(long) n.整数值) : 细化值.造数(n.数);
             case 节点类.字面文:
-                实参 = 细化值.造文(值.文);
-                break;
+                return 细化值.造文(n.文);
             case 节点类.字面真伪:
-                实参 = 细化值.造真伪(值.布尔);
-                break;
+                return 细化值.造真伪(n.布尔);
+            case 节点类.表字面:
+                return 求表字面(n, 环境, true);
+            case 节点类.枚举字面:
+                return 求枚举字面(n, 环境, true);
+            case 节点类.细化校验:
+                return 字面量值(n.子[0], 环境);
+            case 节点类.名称:
+                if (n.名 !in 环境)
+                    throw new 细化求值异常("编译时校验要求字面量实参。");
+                return 环境[n.名];
             default:
                 throw new 细化求值异常("编译时校验要求字面量实参。");
         }
-        return 校验(函数键, 实参);
+    }
+
+    /// 表、记录与映射字面量：子节点按顺序求值。
+    private 细化值 求表字面(ref 节点 n, 细化值[string] 环境, bool 仅字面量)
+    {
+        细化值[] 元素;
+        foreach (子; n.子)
+            元素 ~= 仅字面量 ? 字面量值(子, 环境) : 求值表达式(子, 环境);
+        if (n.名 == 映射类型)
+            return 细化值.造映射(元素);
+        if (n.类型.length > 0)
+            return 细化值.造记录(n.类型, 元素);
+        return 细化值.造表(元素);
+    }
+
+    /// 枚举字面量：案例与载荷。
+    private 细化值 求枚举字面(ref 节点 n, 细化值[string] 环境, bool 仅字面量)
+    {
+        细化值[] 载荷;
+        foreach (子; n.子)
+            载荷 ~= 仅字面量 ? 字面量值(子, 环境) : 求值表达式(子, 环境);
+        return 细化值.造枚举(n.类型, n.文, cast(int) n.数, 载荷);
     }
 
     /// 以实参执行校验函数，返回真伪。
@@ -252,6 +333,12 @@ class 细化求值器
                 return 求一元(n, 环境);
             case 节点类.二元:
                 return 求二元(n, 环境);
+            case 节点类.表字面:
+                return 求表字面(n, 环境, false);
+            case 节点类.枚举字面:
+                return 求枚举字面(n, 环境, false);
+            case 节点类.细化校验:
+                return 求值表达式(n.子[0], 环境);
             case 节点类.调用:
                 return 求调用(n, 环境);
             default:
@@ -314,9 +401,9 @@ class 细化求值器
             case "小于等于":
                 return 细化值.造真伪(比较(左, 右) <= 0);
             case "等于":
-                return 细化值.造真伪(比较(左, 右) == 0);
+                return 细化值.造真伪(相等(左, 右));
             case "不等于":
-                return 细化值.造真伪(比较(左, 右) != 0);
+                return 细化值.造真伪(!相等(左, 右));
             default:
                 throw new 细化求值异常("校验程序含有编译期不能求值的运算“" ~ n.名 ~ "”。");
         }
@@ -369,17 +456,79 @@ class 细化求值器
             实参 ~= 求值表达式(子, 环境);
         if (n.函数键 in 函数表)
             return 调用函数(n.函数键, 实参, 环境);
-        return 内置调用(n.名, 实参);
+        return 内置调用(n, 实参);
     }
 
-    /// 编译期可求值的内置函数。表与记录需要堆数据，不在此列。
-    private 细化值 内置调用(string 名, 细化值[] 实参)
+    /// 编译期可求值的内置函数。表、记录、映射与枚举按值参与判定。
+    private 细化值 内置调用(ref 节点 n, 细化值[] 实参)
     {
-        switch (名)
+        switch (n.名)
         {
             case "长度":
                 if (实参.length == 1 && 实参[0].是文())
                     return 细化值.造整数(cast(long) 实参[0].文.length);
+                if (实参.length == 1 && 实参[0].种类 == 3)
+                    return 细化值.造整数(cast(long) 实参[0].元素.length);
+                if (实参.length == 1 && 实参[0].种类 == 6)
+                    return 细化值.造整数(cast(long) (实参[0].元素.length / 2));
+                break;
+            case "项":
+                if (实参.length == 2 && 实参[0].种类 == 3)
+                {
+                    auto 位 = 取整(实参[1]);
+                    if (位 < 1 || 位 > 实参[0].元素.length)
+                        throw new 细化求值异常("表序号越界。");
+                    return 实参[0].元素[cast(size_t) (位 - 1)];
+                }
+                break;
+            case "取字段":
+                if (实参.length == 2 && 实参[0].种类 == 4)
+                {
+                    auto 字段 = 文本(实参[1]);
+                    int 位 = n.字段序号 > 0 ? n.字段序号 - 1 : 字段位置(实参[0].记录名, 字段);
+                    if (位 < 0 || 位 >= 实参[0].元素.length)
+                        throw new 细化求值异常("记录没有字段“" ~ 字段 ~ "”。");
+                    return 实参[0].元素[cast(size_t) 位];
+                }
+                break;
+            case "枚举名":
+                if (实参.length == 1 && 实参[0].种类 == 5)
+                    return 细化值.造文(实参[0].案例名);
+                break;
+            case "枚举序":
+                if (实参.length == 1 && 实参[0].种类 == 5)
+                    return 细化值.造整数(实参[0].案例序);
+                break;
+            case "类型":
+                if (实参.length == 1)
+                    return 细化值.造文(类型名(实参[0]));
+                break;
+            case "取映射":
+                if (实参.length == 2 && 实参[0].种类 == 6)
+                {
+                    auto 位 = 映射位置(实参[0], 实参[1]);
+                    if (位 < 0)
+                        throw new 细化求值异常("映射中不存在该键。");
+                    return 实参[0].元素[cast(size_t) (位 * 2 + 1)];
+                }
+                break;
+            case "映射含键":
+                if (实参.length == 2 && 实参[0].种类 == 6)
+                    return 细化值.造真伪(映射位置(实参[0], 实参[1]) >= 0);
+                break;
+            case "映射长度":
+                if (实参.length == 1 && 实参[0].种类 == 6)
+                    return 细化值.造整数(cast(long) (实参[0].元素.length / 2));
+                break;
+            case "映射键":
+            case "映射值":
+                if (实参.length == 1 && 实参[0].种类 == 6)
+                {
+                    细化值[] 结果;
+                    for (size_t i = n.名 == "映射键" ? 0 : 1; i < 实参[0].元素.length; i += 2)
+                        结果 ~= 实参[0].元素[i];
+                    return 细化值.造表(结果);
+                }
                 break;
             case "文本":
                 if (实参.length == 1)
@@ -402,14 +551,102 @@ class 细化求值器
                 if (实参.length == 2 && 实参[0].是数() && 实参[1].是数())
                 {
                     auto 左 = 比较(实参[0], 实参[1]);
-                    auto 取左 = 名 == "最大值" ? 左 >= 0 : 左 <= 0;
+                    auto 取左 = n.名 == "最大值" ? 左 >= 0 : 左 <= 0;
                     return 取左 ? 实参[0] : 实参[1];
                 }
                 break;
             default:
                 break;
         }
-        throw new 细化求值异常("校验程序调用了编译期不能求值的函数“" ~ 名 ~ "”。");
+        throw new 细化求值异常("校验程序调用了编译期不能求值的函数“" ~ n.名 ~ "”。");
+    }
+
+    /// 记录字段在定义中的位置。
+    private int 字段位置(string 记录名, string 字段)
+    {
+        记录定义 定义;
+        if (!上下文.符号.取记录(记录名, 定义))
+            return -1;
+        foreach (i, 名; 定义.字段名)
+        {
+            if (名 == 字段)
+                return cast(int) i;
+        }
+        return -1;
+    }
+
+    /// 映射按键找位置，键值成对存放。
+    private int 映射位置(细化值 映射, 细化值 键)
+    {
+        for (size_t i = 0; i + 1 < 映射.元素.length; i += 2)
+        {
+            if (相等(映射.元素[i], 键))
+                return cast(int) (i / 2);
+        }
+        return -1;
+    }
+
+    /// 运行期类型名，与运行库的显示一致。
+    private string 类型名(细化值 值)
+    {
+        switch (值.种类)
+        {
+            case 0:
+                return 值.整数 ? "整数" : "数值";
+            case 1:
+                return "真伪";
+            case 2:
+                return "文本";
+            case 4:
+                return 值.记录名.length > 0 ? 值.记录名 : "记录";
+            case 5:
+                return 值.枚举名.length > 0 ? 值.枚举名 : "枚举";
+            case 6:
+                return "映射";
+            default:
+                return "表";
+        }
+    }
+
+    /// 结构化相等：标量按值比较，聚合逐项比较。
+    private bool 相等(细化值 左, 细化值 右)
+    {
+        if (左.种类 != 右.种类)
+            return false;
+        final switch (左.种类)
+        {
+            case 0:
+                if (左.整数 && 右.整数)
+                    return 左.整数数 == 右.整数数;
+                return 数(左) == 数(右);
+            case 1:
+                return 左.真伪 == 右.真伪;
+            case 2:
+                return 左.文 == 右.文;
+            case 3:
+            case 6:
+                return 序列相等(左.元素, 右.元素);
+            case 4:
+                if (左.记录名 != 右.记录名)
+                    return false;
+                return 序列相等(左.元素, 右.元素);
+            case 5:
+                if (左.枚举名 != 右.枚举名 || 左.案例名 != 右.案例名)
+                    return false;
+                return 序列相等(左.元素, 右.元素);
+        }
+    }
+
+    private bool 序列相等(细化值[] 左, 细化值[] 右)
+    {
+        if (左.length != 右.length)
+            return false;
+        foreach (i, 项; 左)
+        {
+            if (!相等(项, 右[i]))
+                return false;
+        }
+        return true;
     }
 
     private bool 真伪(细化值 值)
@@ -439,7 +676,9 @@ class 细化求值器
             return 值.文;
         if (值.是数())
             return 值.整数 ? to!string(值.整数数) : to!string(值.数);
-        return 值.真伪 ? "真" : "假";
+        if (值.种类 == 1)
+            return 值.真伪 ? "真" : "假";
+        return 类型名(值);
     }
 
     private int 比较(细化值 左, 细化值 右)
