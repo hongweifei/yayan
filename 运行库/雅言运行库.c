@@ -17,7 +17,12 @@
 #include <time.h>
 
 #ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#endif
 #include <windows.h>
+#elif __STDC_HOSTED__
+#include <sys/resource.h>
 #endif
 
 /* ===== 平台接口 =====
@@ -96,7 +101,56 @@ static void yy_platform_init(void)
 #endif
 }
 
+/* 当前线程栈的最低可用地址；平台给不出时返回 NULL。栈顶由调用方传入一个
+ * 位于主函数附近的地址。 */
+static char *yy_platform_stack_bottom(char *栈顶)
+{
+#ifdef _WIN32
+    ULONG_PTR 低 = 0;
+    ULONG_PTR 高 = 0;
+    GetCurrentThreadStackLimits(&低, &高);
+    (void)栈顶;
+    return (char *)低;
+#elif __STDC_HOSTED__
+    struct rlimit 限制;
+    if (getrlimit(RLIMIT_STACK, &限制) == 0 && 限制.rlim_cur != RLIM_INFINITY &&
+        限制.rlim_cur > 0)
+        return 栈顶 - (size_t)限制.rlim_cur;
+    return NULL;
+#else
+    (void)栈顶;
+    return NULL;
+#endif
+}
+
 /* 本节之外不得直接调用 stdout、stderr、malloc、realloc、free、exit、abort、rand、srand、time。 */
+
+/* ===== 栈保护 =====
+ * 进入函数时比较栈指针与栈底，余量不足时报告调用栈溢出。
+ * 平台给不出栈底时改用编译期预算 YY_STACK_BUDGET_BYTES。
+ * 尾调用复用同一个栈帧，不参与这里的增长。 */
+#ifndef YY_STACK_MARGIN_BYTES
+#define YY_STACK_MARGIN_BYTES 65536
+#endif
+#ifndef YY_STACK_BUDGET_BYTES
+#define YY_STACK_BUDGET_BYTES 0
+#endif
+
+static char *yy_stack_limit;
+
+static void yy_stack_overflow(void);
+
+static void yy_stack_probe_init(void)
+{
+    char 探针;
+    char *栈底 = yy_platform_stack_bottom(&探针);
+    if (栈底)
+        yy_stack_limit = 栈底 + YY_STACK_MARGIN_BYTES;
+#if YY_STACK_BUDGET_BYTES > 0
+    else
+        yy_stack_limit = &探针 - YY_STACK_BUDGET_BYTES;
+#endif
+}
 
 /* ===== 值模型 ===== */
 typedef struct yy_obj yy_obj;
@@ -276,6 +330,9 @@ void yy_set_location(const char *file, int line, int column)
 
 void yy_enter_function(const char *name)
 {
+    char 探针;
+    if (yy_stack_limit && &探针 < yy_stack_limit)
+        yy_stack_overflow();
     if (yy_call_depth < YY_CALL_STACK_MAX)
     {
         yy_call_frame *frame = &yy_call_stack[yy_call_depth++];
@@ -357,6 +414,14 @@ static void yy_alloc_fail(void)
     yy_platform_flush_stdout();
     yy_print_error_prefix("R9001");
     yy_platform_diag("%s", "内存不足。\n");
+    yy_print_call_stack();
+    yy_platform_exit(3);
+}
+static void yy_stack_overflow(void)
+{
+    yy_platform_flush_stdout();
+    yy_print_error_prefix("R9001");
+    yy_platform_diag("%s", "调用栈溢出。\n");
     yy_print_call_stack();
     yy_platform_exit(3);
 }
@@ -3134,6 +3199,7 @@ void yy_init(void)
         return;
     yy_inited = 1;
     yy_platform_init();
+    yy_stack_probe_init();
     yy_platform_randomize();
 }
 

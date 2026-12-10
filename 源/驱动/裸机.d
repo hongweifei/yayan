@@ -425,6 +425,8 @@ int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool �
         取环境(["YAYAN_BAREMETAL_HEAP_MB", "雅言裸机堆"]);
     if (堆兆字节.length > 0)
         通用 ~= ["-DYY_BAREMETAL_HEAP_MB=" ~ 堆兆字节];
+    // 启动代码把栈设成六十四 KiB，栈保护按剩下的四十八 KiB 计算。
+    通用 ~= ["-DYY_STACK_BUDGET_BYTES=49152"];
     string[] 优化 = 模式 == 构建模式.调试 ? ["-g", "-O0"] : ["-O2"];
     auto 平台包含 = 平台编译路径 == 平台C ? [] : ["-I", dirName(平台编译路径)];
 
