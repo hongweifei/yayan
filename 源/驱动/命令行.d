@@ -5,7 +5,31 @@ import std.stdio;
 import 驱动.构建模式 : 构建模式;
 
 /// 编译器版本号。帮助、版本命令与文档共用同一来源。
-enum 版本号 = "0.43";
+enum 版本号 = "0.44";
+
+/// 命令的英文写法与中文规范名。命令行两种写法都接受。
+immutable string[string] 命令别名 = [
+    "compile": "编译",
+    "build": "构建",
+    "run": "运行",
+    "test": "测试",
+    "clean": "清理",
+    "lock": "锁定",
+    "new": "新建",
+    "check": "检查",
+    "check-project": "检查项目",
+    "transpile": "转译",
+    "ast": "语法树",
+    "version": "版本",
+    "help": "帮助",
+];
+
+/// 把英文命令名解析为中文规范名；中文名原样返回。
+string 规范命令名(string 名)
+{
+    auto 入口 = 名 in 命令别名;
+    return 入口 ? *入口 : 名;
+}
 
 version (Windows)
 {
@@ -62,6 +86,7 @@ void 打印帮助()
     writeln("  源码语言可用“--语言”指定：中文、英文、日文。");
     writeln("  源文件首行也可写“#语言 中文”等指令覆盖默认语言。");
     writeln("  “--目标 裸机”生成 x86_64 + Limine 的 ISO，需安装 clang、PIC 版 picolibc、Limine 与 xorriso。");
+    writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug。");
 }
 
 struct 选项
@@ -81,33 +106,37 @@ struct 选项
     for (size_t i = 0; i < 参数.length; ++i)
     {
         auto a = 参数[i];
-        if (a == "-o" || a == "--输出")
+        if (a == "-o" || a == "--输出" || a == "--output")
         {
             if (i + 1 >= 参数.length)
                 throw new Exception("“-o”之后应写输出文件名。");
             o.输出 = 参数[++i];
         }
-        else if (a == "--语言" || a == "-l")
+        else if (a == "--语言" || a == "-l" || a == "--lang" || a == "--language")
         {
             if (i + 1 >= 参数.length)
                 throw new Exception("“--语言”之后应写语言名称。");
             o.语言 = 参数[++i];
         }
-        else if (a == "--目标")
+        else if (a == "--目标" || a == "--target")
         {
             if (i + 1 >= 参数.length)
                 throw new Exception("“--目标”之后应写目标名称。");
             o.目标 = 参数[++i];
+            if (o.目标 == "host")
+                o.目标 = "宿主";
+            else if (o.目标 == "bare")
+                o.目标 = "裸机";
             if (o.目标 != "宿主" && o.目标 != "裸机")
-                throw new Exception("“--目标”只支持“宿主”与“裸机”。");
+                throw new Exception("“--目标”只支持“宿主”与“裸机”，英文写 host 与 bare。");
         }
-        else if (a == "--保留C")
+        else if (a == "--保留C" || a == "--keep-c")
             o.保留C = true;
-        else if (a == "--调试" || a == "--发布")
+        else if (a == "--调试" || a == "--发布" || a == "--debug" || a == "--release")
         {
             if (o.模式 != 构建模式.标准)
                 throw new Exception("“--调试”与“--发布”不能同时使用。");
-            o.模式 = a == "--调试" ? 构建模式.调试 : 构建模式.发布;
+            o.模式 = (a == "--调试" || a == "--debug") ? 构建模式.调试 : 构建模式.发布;
         }
         else if (a == "--json")
         {

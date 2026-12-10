@@ -8,6 +8,55 @@ import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : exists, getcwd, isDir, isFile, read, readText;
 import std.json : JSONException, JSONType, JSONValue, parseJSON;
+
+/// 清单键的英文写法与中文规范名。两种写法都接受，同一清单里不能重复。
+immutable string[string] 清单别名 = [
+    "project": "项目",
+    "name": "名称",
+    "version": "版本",
+    "language": "语言",
+    "entry": "入口",
+    "output": "输出",
+    "modules": "模块",
+    "paths": "搜索路径",
+    "public": "公开",
+    "dependencies": "依赖",
+    "path": "路径",
+    "test": "测试",
+    "bare": "裸机",
+    "start": "启动",
+    "platform": "平台",
+    "link": "链接",
+    "boot": "引导",
+    "c_sources": "C源",
+    "asm_sources": "汇编源",
+    "heap": "堆",
+];
+
+/// 把清单里的英文键改写为中文规范键，递归处理对象与数组。
+private void 规范清单键(ref JSONValue 值)
+{
+    if (值.type == JSONType.array)
+    {
+        foreach (ref 项; 值.array)
+            规范清单键(项);
+        return;
+    }
+    if (值.type != JSONType.object)
+        return;
+    JSONValue[string] 对象;
+    foreach (键, 项; 值.object)
+    {
+        auto 入口 = 键 in 清单别名;
+        string 规范键 = 入口 ? *入口 : 键;
+        if (规范键 in 对象)
+            throw new Exception("项目清单：键“" ~ 键 ~ "”与“" ~ 规范键 ~ "”重复。");
+        JSONValue 复制 = 项;
+        规范清单键(复制);
+        对象[规范键] = 复制;
+    }
+    值.object = 对象;
+}
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, extension, isAbsolute;
 import std.string : strip;
 
@@ -220,6 +269,7 @@ private 清单数据 读取清单(string 清单, bool 需要入口)
     catch (JSONException e)
         throw new Exception("项目清单格式错误：" ~ e.msg);
 
+    规范清单键(根);
     auto 根对象 = 取对象(根, "根");
     if (!("项目" in 根对象))
         throw new Exception("项目清单缺少“项目”对象。");

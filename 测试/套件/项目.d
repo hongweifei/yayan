@@ -25,6 +25,18 @@ void 测试项目()
          清单文本.canFind(`"入口"`) && 清单文本.canFind(`源/主程序.雅`),
          "项目：清单应记录名称、版本、语言与入口");
 
+    const 英式项目 = buildPath(项目区, "英式");
+    mkdirRecurse(buildPath(英式项目, "源"));
+    写文本(buildPath(英式项目, "源", "主程序.雅"), `输出“英文清单可用”。` ~ "\n");
+    写文本(buildPath(英式项目, "项目.json"),
+        `{` ~ "\n" ~
+        `  "project": {"name": "英式", "version": "0.1.0", "language": "chinese", "entry": "源/主程序.雅"},` ~ "\n" ~
+        `  "modules": {"paths": ["源", "模块"]}` ~ "\n" ~
+        `}` ~ "\n");
+    const 英式构建 = 运行项目(英式项目, "build", ["--debug"]);
+    断言(英式构建.码 == 0 && buildPath(英式项目, "构建", "英式" ~ 后缀).exists,
+         "项目：英文命令与英文清单应可用");
+
     const 项目构建 = 运行项目(示例项目, "构建");
     const 示例程序 = buildPath(示例项目, "构建", "示例" ~ 后缀);
     断言(项目构建.码 == 0 && 示例程序.exists, "项目：构建应生成约定输出");

@@ -17,7 +17,7 @@ int main(string[] 参数)
 
     try
     {
-        auto 命令 = 参数[1];
+        auto 命令 = 规范命令名(参数[1]);
         switch (命令)
         {
             case "编译":
@@ -44,10 +44,13 @@ int main(string[] 参数)
                 return 命令语法树(参数[2 .. $]);
             case "版本":
             case "--版本":
+            case "--version":
+            case "-v":
                 writeln("雅言编译器 " ~ 版本号);
                 return 0;
             case "帮助":
             case "--帮助":
+            case "--help":
             case "-h":
                 打印帮助();
                 return 0;

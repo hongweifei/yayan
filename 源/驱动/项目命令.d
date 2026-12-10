@@ -38,31 +38,35 @@ private 项目选项 解析项目选项(string[] 参数, bool 允许程序参数
     for (size_t i = 0; i < 参数.length; ++i)
     {
         auto 项 = 参数[i];
-        if (项 == "--清单")
+        if (项 == "--清单" || 项 == "--manifest")
         {
             if (i + 1 >= 参数.length)
                 throw new Exception("“--清单”之后应写项目清单路径。");
             选项.清单 = 参数[++i];
         }
-        else if (项 == "--目标")
+        else if (项 == "--目标" || 项 == "--target")
         {
             if (!允许目标)
                 throw new Exception("“--目标”只用于构建、运行与测试。");
             if (i + 1 >= 参数.length)
                 throw new Exception("“--目标”之后应写目标名称。");
             选项.目标 = 参数[++i];
+            if (选项.目标 == "host")
+                选项.目标 = "宿主";
+            else if (选项.目标 == "bare")
+                选项.目标 = "裸机";
             if (选项.目标 != "宿主" && 选项.目标 != "裸机")
-                throw new Exception("“--目标”只支持“宿主”与“裸机”。");
+                throw new Exception("“--目标”只支持“宿主”与“裸机”，英文写 host 与 bare。");
         }
-        else if (项 == "--强制")
+        else if (项 == "--强制" || 项 == "--force")
             选项.强制 = true;
-        else if (项 == "--保留C")
+        else if (项 == "--保留C" || 项 == "--keep-c")
             选项.保留C = true;
-        else if (项 == "--调试" || 项 == "--发布")
+        else if (项 == "--调试" || 项 == "--发布" || 项 == "--debug" || 项 == "--release")
         {
             if (选项.模式 != 构建模式.标准)
                 throw new Exception("“--调试”与“--发布”不能同时使用。");
-            选项.模式 = 项 == "--调试" ? 构建模式.调试 : 构建模式.发布;
+            选项.模式 = (项 == "--调试" || 项 == "--debug") ? 构建模式.调试 : 构建模式.发布;
         }
         else if (项 == "--json")
         {
