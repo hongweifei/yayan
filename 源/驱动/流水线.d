@@ -1,6 +1,6 @@
 module 驱动.流水线;
 
-import std.file : exists, getcwd, mkdirRecurse, remove, tempDir, thisExePath, write;
+import std.file : exists, getcwd, mkdirRecurse, remove, rmdirRecurse, thisExePath, write;
 import std.format : format;
 import std.path : absolutePath, buildPath, dirName, setExtension, stripExtension;
 import std.process : environment, execute;
@@ -35,6 +35,16 @@ string[] 搜索路径(string 源文件)
     路 ~= buildPath(程序目录, "..", "share", "雅言", "标准库");
     路 ~= buildPath(getcwd(), "标准库");
     return 路;
+}
+
+/// 删除构建用的临时目录，失败时忽略。
+private void 清理目录(string 目录)
+{
+    try
+        rmdirRecurse(目录);
+    catch (Exception)
+    {
+    }
 }
 
 private void 清理临时C(bool 临时, string C文件)
@@ -75,7 +85,7 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
     }
     else
     {
-        C文件 = buildPath(tempDir(), format("雅言_%08x.c", uniform(0, uint.max)));
+        C文件 = buildPath(输出目录.length > 0 ? 输出目录 : ".", format("雅言_%08x.c", uniform(0, uint.max)));
         临时 = true;
     }
     try
@@ -95,15 +105,22 @@ int 编译到(string 源文件, string 输出, string[] 模块路径, bool 保�
     }
 
     auto 命令 = 编译命令(编, C文件, 输出, 模式, 目标);
-    // zig 的缓存默认写到用户目录；统一放到临时目录，避免权限问题。
-    string[string] 子环境;
+    // C 编译器与 zig 的临时文件同样依赖可写的临时目录，统一放到输出目录旁。
+    auto 临时基 = 输出目录.length > 0 ? 输出目录 : ".";
+    auto 编译临时 = buildPath(临时基, format("雅言临时_%08x", uniform(0, uint.max)));
+    mkdirRecurse(编译临时);
+    scope (exit)
+        清理目录(编译临时);
+    string[string] 子环境 = environment.toAA;
+    子环境["TMP"] = 编译临时;
+    子环境["TEMP"] = 编译临时;
     if (目标.交叉)
     {
-        子环境 = environment.toAA;
+        auto zig缓存 = buildPath(临时基, "雅言-zig-缓存");
         if (("ZIG_LOCAL_CACHE_DIR" in 子环境) is null)
-            子环境["ZIG_LOCAL_CACHE_DIR"] = buildPath(tempDir(), "雅言-zig-缓存");
+            子环境["ZIG_LOCAL_CACHE_DIR"] = buildPath(zig缓存, "本地");
         if (("ZIG_GLOBAL_CACHE_DIR" in 子环境) is null)
-            子环境["ZIG_GLOBAL_CACHE_DIR"] = buildPath(tempDir(), "雅言-zig-全局缓存");
+            子环境["ZIG_GLOBAL_CACHE_DIR"] = buildPath(zig缓存, "全局");
     }
     int 状态;
     string 编译器输出;

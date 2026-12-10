@@ -526,7 +526,7 @@ DUB 依据 `dub.sdl` 编译 `源` 下的 D 文件，入口为 `源/主程序.d`�
 雅言 编译 源/主程序.雅 --target windows-aarch64 -o 主程序.exe
 ```
 
-可用的交叉目标为 `linux-x86_64`、`linux-aarch64`、`macos-x86_64`、`macos-arm64`、`windows-x86_64`、`windows-aarch64`，需要 zig 在 PATH 中。`运行` 与 `测试` 只接受 `宿主` 与 `裸机`，交叉目标的产物不在本机运行。zig 的缓存目录由编译器指向系统临时目录下的 `雅言-zig-缓存`，也可以在环境变量里自行指定 `ZIG_LOCAL_CACHE_DIR` 与 `ZIG_GLOBAL_CACHE_DIR`。
+可用的交叉目标为 `linux-x86_64`、`linux-aarch64`、`macos-x86_64`、`macos-arm64`、`windows-x86_64`、`windows-aarch64`，需要 zig 在 PATH 中。`运行` 与 `测试` 只接受 `宿主` 与 `裸机`，交叉目标的产物不在本机运行。zig 的缓存放在输出目录下的 `雅言-zig-缓存`，也可以用环境变量 `ZIG_LOCAL_CACHE_DIR` 与 `ZIG_GLOBAL_CACHE_DIR` 自行指定。编译期的中间 C 文件与 C 编译器、zig 的临时文件都写在输出目录旁，不依赖系统临时目录。
 
 ## 发行
 

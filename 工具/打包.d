@@ -6,7 +6,7 @@ import std.digest.sha : SHA256;
 import std.file : SpanMode, copy, dirEntries, exists, mkdirRecurse, read, readText,
     rmdirRecurse, thisExePath, write;
 import std.path : buildPath, dirName;
-import std.process : Config, execute;
+import std.process : Config, environment, execute;
 import std.regex : matchFirst, regex;
 import std.stdio : stderr, writeln;
 import std.string : replace, split, strip;
@@ -96,9 +96,10 @@ void 加入目录(ref ZipArchive 压缩包, string 根, string 包名)
 }
 
 /// 执行命令并返回输出；退出码非零时抛出带输出的异常。
-string 执行命令(string[] 命令, string 工作目录, string 说明)
+string 执行命令(string[] 命令, string 工作目录, string 说明,
+    string[string] 环境 = null)
 {
-    auto 结果 = execute(命令, null, Config.none, size_t.max, 工作目录);
+    auto 结果 = execute(命令, 环境, Config.none, size_t.max, 工作目录);
     if (结果.status != 0)
         throw new Exception(说明 ~ "：" ~ 结果.output.strip);
     return 结果.output;
@@ -135,7 +136,13 @@ int main(string[] 参数)
         else if (是宿主)
         {
             writeln("构建编译器……");
-            执行命令(["dub", "build", "--build=release"], 根, "编译器构建失败");
+            // dub 的平台探测写到系统临时目录，权限受限时构建会失败；改写到工作区。
+            auto 临时 = buildPath(根, "构建", "临时");
+            mkdirRecurse(临时);
+            string[string] 构建环境 = environment.toAA;
+            构建环境["TEMP"] = 临时;
+            构建环境["TMP"] = 临时;
+            执行命令(["dub", "build", "--build=release"], 根, "编译器构建失败", 构建环境);
             编译器 = buildPath(根, "构建", "雅言" ~ 宿主后缀);
             if (!exists(编译器))
                 throw new Exception("找不到编译器：" ~ 编译器);

@@ -247,6 +247,15 @@ string[] 收集目标文件(string 目录)
     return 文件;
 }
 
+/// 系统临时目录权限受限时，子进程的临时文件改写到工作区。
+void 系统临时(ref string[string] 环境, string 工作区)
+{
+    auto 目录 = buildPath(工作区, "临时");
+    mkdirRecurse(目录);
+    环境["TEMP"] = 目录;
+    环境["TMP"] = 目录;
+}
+
 /// zig 默认把缓存写到用户目录，统一下放到工作区，避免权限问题。
 void Zig缓存(ref string[string] 环境, string 工作区)
 {
@@ -285,6 +294,7 @@ int main(string[] 参数)
             string[string] 环境 = environment.toAA;
             环境["CC"] = 包装;
             Zig缓存(环境, 工作区);
+            系统临时(环境, 工作区);
             auto 构建器 = buildPath(dirName(ldc), "ldc-build-runtime" ~ 可执行后缀);
             if (!exists(构建器))
                 throw new Exception("找不到 ldc-build-runtime：" ~ 构建器);
@@ -311,6 +321,7 @@ int main(string[] 参数)
         链接命令 ~= 目标.链接库;
         string[string] 链接环境 = environment.toAA;
         Zig缓存(链接环境, 工作区);
+        系统临时(链接环境, 工作区);
         执行命令(链接命令, 根, "链接失败", 链接环境);
 
         writeln("交叉编译器：", 输出);

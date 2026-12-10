@@ -1,7 +1,7 @@
 module 驱动.裸机;
 
 import std.file : copy, exists, isFile, mkdirRecurse, read, readText, remove,
-    rmdirRecurse, tempDir, write;
+    rmdirRecurse, write;
 import std.conv : to;
 import std.format : format;
 import std.path : baseName, buildPath, dirName, setExtension;
@@ -66,11 +66,14 @@ private bool 检查文件(string 路径, string 说明)
     return true;
 }
 
+/// 裸机构建的子进程环境，临时文件指向本次构建目录。
+private string[string] 子环境;
+
 private bool 执行命令(string[] 命令, string 说明, out string 输出, string 工作目录 = null)
 {
     try
     {
-        auto 结果 = execute(命令, null, Config.none, ulong.max, 工作目录);
+        auto 结果 = execute(命令, 子环境, Config.none, ulong.max, 工作目录);
         输出 = 结果.output;
         if (结果.status != 0)
         {
@@ -365,8 +368,11 @@ int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool �
     if (输出目录.length > 0 && !exists(输出目录))
         mkdirRecurse(输出目录);
 
-    auto 临时目录 = buildPath(tempDir(), format("雅言裸机_%08x", uniform(0, uint.max)));
+    auto 临时目录 = buildPath(输出目录.length > 0 ? 输出目录 : ".", format("雅言裸机_%08x", uniform(0, uint.max)));
     mkdirRecurse(临时目录);
+    子环境 = environment.toAA;
+    子环境["TMP"] = 临时目录;
+    子环境["TEMP"] = 临时目录;
 
     auto 程序C = buildPath(临时目录, "程序.c");
     auto 启动S = buildPath(临时目录, "启动.S");
