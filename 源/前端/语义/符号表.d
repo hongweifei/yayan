@@ -49,6 +49,9 @@ struct 枚举定义
     string 键;
     string 命名空间;
     string[] 案例名;
+    /// 每个案例的载荷字段名与字段类型，按案例顺序排列；没有载荷的案例为空数组。
+    string[][] 案例字段名;
+    string[][] 案例字段类型;
     int 行;
     int 列;
     string 文件;
@@ -253,6 +256,64 @@ class 符号表
         {
             定义 = 枚举表[键];
             return true;
+        }
+        return false;
+    }
+
+    /// 就地补上某个案例的载荷字段。
+    void 设案例载荷(string 键, int 序号, string[] 字段名, string[] 字段类型)
+    {
+        if (键 !in 枚举表)
+            return;
+        auto 定义 = 枚举表[键];
+        if (序号 < 1 || 序号 > 定义.案例名.length)
+            return;
+        if (定义.案例字段名.length < 定义.案例名.length)
+        {
+            foreach (c; 定义.案例名)
+            {
+                定义.案例字段名 ~= string[].init;
+                定义.案例字段类型 ~= string[].init;
+            }
+        }
+        定义.案例字段名[序号 - 1] = 字段名;
+        定义.案例字段类型[序号 - 1] = 字段类型;
+        枚举表[键] = 定义;
+    }
+
+    /// 案例在定义中的序号，从 1 开始；案例不存在时返回 0。
+    int 案例序号(string 键, string 案例)
+    {
+        if (键 !in 枚举表)
+            return 0;
+        foreach (i, 名; 枚举表[键].案例名)
+        {
+            if (名 == 案例)
+                return cast(int) i + 1;
+        }
+        return 0;
+    }
+
+    /// 读取某个案例的载荷字段。字段不存在时返回 false。
+    bool 取案例字段(string 键, string 案例, string 字段, out string 类型, out int 序号)
+    {
+        类型 = "";
+        序号 = -1;
+        if (键 !in 枚举表)
+            return false;
+        auto 定义 = 枚举表[键];
+        auto 案例位 = 案例序号(键, 案例);
+        if (案例位 == 0 || 案例位 - 1 >= 定义.案例字段名.length)
+            return false;
+        foreach (i, 名; 定义.案例字段名[案例位 - 1])
+        {
+            if (名 == 字段)
+            {
+                序号 = cast(int) i;
+                类型 = i < 定义.案例字段类型[案例位 - 1].length ?
+                    定义.案例字段类型[案例位 - 1][i] : "";
+                return true;
+            }
         }
         return false;
     }

@@ -164,6 +164,16 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
             求值结果 = 临时值(*当前缓冲, "yy_enum_order(" ~ 枚举 ~ ")");
             return;
         }
+        if (n.名 == "取载荷")
+        {
+            if (n.字段序号 <= 0 || n.数 <= 0)
+                throw new Exception("内部错误：取载荷缺少案例序号或字段序号。");
+            auto 枚举值 = 求值(*当前缓冲, n.子[0]);
+            求值结果 = 临时值(*当前缓冲,
+                "yy_enum_payload(" ~ 枚举值 ~ ", " ~ to!string(n.数) ~ ", " ~
+                to!string(n.字段序号 - 1) ~ ", " ~ C字符串(n.文) ~ ")");
+            return;
+        }
         if (n.名 == "取字段")
         {
             if (n.字段序号 <= 0)
@@ -375,8 +385,21 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
     {
         if (n.类型.length == 0 || n.类型 == 枚举类型 || n.数 < 1)
             throw new Exception("内部错误：枚举字面量缺少目标枚举类型。");
-        求值结果 = "yy_enum_value(" ~ C字符串(n.类型) ~ ", " ~ C字符串(n.文) ~ ", " ~
-            to!string(n.数) ~ ")";
+        if (n.子.length == 0)
+        {
+            求值结果 = "yy_enum_value(" ~ C字符串(n.类型) ~ ", " ~ C字符串(n.文) ~ ", " ~
+                to!string(n.数) ~ ")";
+            return;
+        }
+        auto 载荷 = 临时值(*当前缓冲, "yy_arr_new()");
+        foreach (子; n.子)
+        {
+            auto 值 = 求值(*当前缓冲, 子);
+            发射(*当前缓冲, "yy_arr_push(" ~ 载荷 ~ ", " ~ 值 ~ ");");
+        }
+        求值结果 = 临时值(*当前缓冲,
+            "yy_enum_value_with(" ~ C字符串(n.类型) ~ ", " ~ C字符串(n.文) ~ ", " ~
+            to!string(n.数) ~ ", " ~ 载荷 ~ ")");
     }
 
     protected string 求二元(ref Appender!string b, ref 节点 n)

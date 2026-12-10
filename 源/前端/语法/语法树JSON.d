@@ -394,6 +394,24 @@ private class JSON序列化器 : 节点访问者
             写JSON字符串(缓冲, 案例);
         }
         缓冲.put("]");
+        bool 有载荷 = false;
+        foreach (项; n.类型表)
+        {
+            if (项.length > 0)
+                有载荷 = true;
+        }
+        if (有载荷)
+        {
+            写字段(首, "载荷");
+            缓冲.put("[");
+            foreach (i, 项; n.类型表)
+            {
+                if (i)
+                    缓冲.put(",");
+                写JSON字符串(缓冲, 项);
+            }
+            缓冲.put("]");
+        }
         缓冲.put("}");
     }
 

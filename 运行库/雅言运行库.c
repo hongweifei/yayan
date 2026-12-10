@@ -789,6 +789,32 @@ yy_value yy_enum_value(const char *enum_name, const char *enum_case, int order)
     return v;
 }
 
+/* 带载荷的枚举值：载荷存成表对象，枚举值持有它的一份引用。 */
+yy_value yy_enum_value_with(const char *enum_name, const char *enum_case, int order,
+    yy_value payloads)
+{
+    yy_value v = yy_enum_value(enum_name, enum_case, order);
+    if (payloads.kind == YY_BIAO && payloads.owner)
+    {
+        v.owner = payloads.owner;
+        v.array = payloads.array;
+        yy_retain(payloads);
+    }
+    return v;
+}
+
+/* 按案例序号与字段序号取载荷；案例不符或字段越界时报告运行错误。 */
+yy_value yy_enum_payload(yy_value v, int case_order, int field_index, const char *field_name)
+{
+    if (v.kind != YY_MEI)
+        yy_error_type("取载荷需要枚举，却得到“%s”。", yy_type_name(&v));
+    if (v.enum_order != case_order || !v.array ||
+        field_index < 0 || field_index >= v.array->len)
+        yy_error_type("案例“%s”没有载荷“%s”。", v.enum_case ? v.enum_case : "",
+            field_name ? field_name : "");
+    return yy_retain(v.array->items[field_index]);
+}
+
 /* ===== 引用计数与根表 ===== */
 static yy_value yy_retain(yy_value v)
 {
@@ -1556,6 +1582,20 @@ static yy_value yy_to_text(yy_value v)
             yy_buf_put(&文本, v.enum_name && v.enum_name[0] ? v.enum_name : "枚举");
             yy_buf_put(&文本, "：");
             yy_buf_put(&文本, v.enum_case ? v.enum_case : "");
+            if (v.array && v.array->len > 0)
+            {
+                int i;
+                yy_buf_put(&文本, "（");
+                for (i = 0; i < v.array->len; i++)
+                {
+                    yy_value 项文本 = yy_to_text(v.array->items[i]);
+                    if (i)
+                        yy_buf_put(&文本, "、");
+                    yy_buf_put(&文本, 项文本.text ? 项文本.text : "");
+                    yy_release(项文本);
+                }
+                yy_buf_put(&文本, "）");
+            }
             结果 = yy_text(文本.data);
             yy_platform_free(文本.data);
             return 结果;
@@ -2194,10 +2234,21 @@ yy_value yy_eq(yy_value a, yy_value b)
         case YY_WEN: return yy_bool(strcmp(yy_text_data(a), yy_text_data(b)) == 0);
         case YY_ZHENWEI: return yy_bool(a.boolean == b.boolean);
         case YY_MEI:
-            return yy_bool(strcmp(a.enum_name ? a.enum_name : "",
-                b.enum_name ? b.enum_name : "") == 0 &&
-                strcmp(a.enum_case ? a.enum_case : "",
-                b.enum_case ? b.enum_case : "") == 0);
+        {
+            int i;
+            if (strcmp(a.enum_name ? a.enum_name : "",
+                b.enum_name ? b.enum_name : "") != 0)
+                return yy_bool(0);
+            if (strcmp(a.enum_case ? a.enum_case : "",
+                b.enum_case ? b.enum_case : "") != 0)
+                return yy_bool(0);
+            if ((a.array ? a.array->len : 0) != (b.array ? b.array->len : 0))
+                return yy_bool(0);
+            for (i = 0; a.array && i < a.array->len; i++)
+                if (!yy_truth(yy_eq(a.array->items[i], b.array->items[i])))
+                    return yy_bool(0);
+            return yy_bool(1);
+        }
         case YY_BIAO: return yy_bool(a.array == b.array);
         default: return yy_bool(0);
     }
