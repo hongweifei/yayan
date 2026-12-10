@@ -219,7 +219,7 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
                 auto C调用 = 签名.符号 ~ "(" ~ C实参.data ~ ")";
                 switch (签名.返回类型)
                 {
-                    case "数":
+                    case "数值":
                         求值结果 = 临时值(*当前缓冲, "yy_num(" ~ C调用 ~ ")");
                         break;
                     case "整数":
@@ -282,7 +282,7 @@ abstract class C表达式生成器 : C生成基础, 节点访问者
     {
         switch (类型)
         {
-            case "数": return "yy_get_num(" ~ 值 ~ ")";
+            case "数值": return "yy_get_num(" ~ 值 ~ ")";
             case "整数": return "yy_get_int(" ~ 值 ~ ")";
             case "长整数": return "yy_get_long(" ~ 值 ~ ")";
             case "地址": return "yy_get_address(" ~ 值 ~ ")";

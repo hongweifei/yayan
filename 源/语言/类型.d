@@ -3,12 +3,12 @@ module 语言.类型;
 /// 雅言的渐进类型名称。未标注的名称使用“任意”类型。
 immutable string 任意类型 = "任意";
 immutable string 空类型 = "空";
-immutable string 数类型 = "数";
+immutable string 数类型 = "数值";
 immutable string 整数类型 = "整数";
 immutable string 长整数类型 = "长整数";
 immutable string 地址类型 = "地址";
 immutable string 字节类型 = "字节";
-immutable string 文类型 = "文";
+immutable string 文类型 = "文本";
 immutable string 真伪类型 = "真伪";
 immutable string 表类型 = "表";
 immutable string 记录类型 = "记录";

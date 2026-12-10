@@ -104,7 +104,7 @@ class C生成基础
         switch (类型)
         {
             case "空": return "void";
-            case "数": return "double";
+            case "数值": return "double";
             case "整数": return "int32_t";
             case "长整数": return "int64_t";
             case "地址": return "uint64_t";

@@ -556,12 +556,12 @@ static const char *yy_type_name(const yy_value *v)
     switch (v->kind)
     {
         case YY_KONG: return "空";
-        case YY_SHU: return "数";
+        case YY_SHU: return "数值";
         case YY_ZHENG: return "整数";
         case YY_ZIJIE: return "字节";
         case YY_CHANG: return "长整数";
         case YY_DIZHI: return "地址";
-        case YY_WEN: return "文";
+        case YY_WEN: return "文本";
         case YY_ZHENWEI: return "真伪";
         case YY_MEI: return v->enum_name && v->enum_name[0] ? v->enum_name : "枚举";
         case YY_BIAO:
@@ -685,7 +685,7 @@ uint64_t yy_get_address(yy_value v)
 double yy_get_num(yy_value v)
 {
     if (!yy_is_num_kind(v.kind))
-        yy_error_type("需要数、整数、长整数或字节，却得到“%s”。", yy_type_name(&v));
+        yy_error_type("需要数值、整数、长整数或字节，却得到“%s”。", yy_type_name(&v));
     return yy_num_as_double(v);
 }
 
@@ -1841,7 +1841,7 @@ int yy_truth(yy_value v)
 static void yy_need_num(const char *op, yy_value v)
 {
     if (!yy_is_num_kind(v.kind) || v.kind == YY_DIZHI)
-        yy_error_type("“%s”需要数、整数、长整数或字节，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要数值、整数、长整数或字节，却得到“%s”。", op, yy_type_name(&v));
 }
 
 static void yy_need_int(const char *op, yy_value v)
@@ -1853,7 +1853,7 @@ static void yy_need_int(const char *op, yy_value v)
 static void yy_need_arith(const char *op, yy_value v)
 {
     if (!yy_is_num_kind(v.kind) && v.kind != YY_DIZHI)
-        yy_error_type("“%s”需要数、整数、长整数、地址或字节，却得到“%s”。", op, yy_type_name(&v));
+        yy_error_type("“%s”需要数值、整数、长整数、地址或字节，却得到“%s”。", op, yy_type_name(&v));
 }
 
 static int yy_has_wide(yy_value a, yy_value b)
@@ -2626,7 +2626,7 @@ static yy_value yy_b_len(yy_value *a, int n)
         return yy_num(yy_utf8_len(yy_text_data(a[0])));
     if (a[0].kind == YY_BIAO)
         return yy_num(a[0].array->len);
-    yy_error_type("“长度”需要文或表，却得到“%s”。", yy_type_name(&a[0]));
+    yy_error_type("“长度”需要文本或表，却得到“%s”。", yy_type_name(&a[0]));
     return yy_nil();
 }
 
@@ -2646,12 +2646,12 @@ static yy_value yy_b_num(yy_value *a, int n)
     if (yy_is_integer_kind(a[0].kind) && a[0].kind != YY_DIZHI)
         return yy_num(yy_num_as_double(a[0]));
     if (a[0].kind != YY_WEN)
-        yy_error_type("“数值”需要文、数、整数、长整数或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“数值”需要文本、数值、整数、长整数或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = strtod(yy_text_data(a[0]), &end);
     while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
         end++;
     if (end == yy_text_data(a[0]) || *end != '\0')
-        yy_error_type("无法把“%s”解释为数。", yy_text_data(a[0]));
+        yy_error_type("无法把“%s”解释为数值。", yy_text_data(a[0]));
     return yy_num(d);
 }
 
@@ -2677,7 +2677,7 @@ static yy_value yy_b_integer(yy_value *a, int n)
         return yy_int((int32_t)x);
     }
     if (a[0].kind != YY_SHU)
-        yy_error_type("“整数”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“整数”需要数值、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
     d = a[0].num;
     if (!isfinite(d) || d <= -2147483649.0 || d >= 2147483648.0)
         yy_error_type("数值超出整数范围。");
@@ -2701,7 +2701,7 @@ static yy_value yy_b_long(yy_value *a, int n)
             yy_error_type("数值超出长整数范围。");
         return yy_long((int64_t)d);
     }
-    yy_error_type("“长整数”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
+    yy_error_type("“长整数”需要数值、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
     return yy_nil();
 }
 
@@ -2744,7 +2744,7 @@ static yy_value yy_b_byte(yy_value *a, int n)
     }
     else
     {
-        yy_error_type("“字节”需要数、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
+        yy_error_type("“字节”需要数值、整数、长整数、地址或字节，却得到“%s”。", yy_type_name(&a[0]));
         return yy_nil();
     }
     if (值 < 0 || 值 > 255)
@@ -2770,7 +2770,7 @@ static int yy_index_arg(const char *fname, yy_value v)
             yy_error_type("“%s”的序号应为整数。", fname);
         return (int)d;
     }
-    yy_error_type("“%s”的序号应为数、整数、长整数或字节。", fname);
+    yy_error_type("“%s”的序号应为数值、整数、长整数或字节。", fname);
     return 0;
 }
 
@@ -2795,7 +2795,7 @@ static yy_value yy_b_setitem(yy_value *a, int n)
 static double yy_math_arg(const char *fname, yy_value *a)
 {
     if (!yy_is_num_kind(a[0].kind) || a[0].kind == YY_DIZHI)
-        yy_error_type("“%s”需要数、整数、长整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
+        yy_error_type("“%s”需要数值、整数、长整数或字节，却得到“%s”。", fname, yy_type_name(&a[0]));
     return yy_num_as_double(a[0]);
 }
 

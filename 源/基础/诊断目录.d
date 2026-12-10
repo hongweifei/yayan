@@ -174,7 +174,7 @@ private string 英文诊断原文(string 说明)
         return "Type mismatch: argument " ~ m[2] ~ " of \"" ~ m[1] ~ "\" should be \"" ~ m[3] ~ "\" or \"" ~ m[4] ~ "\", but received \"" ~ m[5] ~ "\".";
     if (auto m = 说明.matchFirst(r"^类型不匹配：“(.+)”需要两个数，或至少一个文或表，却得到“(.+)”和“(.+)”。$"))
         return "Type mismatch: \"" ~ m[1] ~ "\" needs two numbers, or at least one text or table, but received \"" ~ m[2] ~ "\" and \"" ~ m[3] ~ "\".";
-    if (auto m = 说明.matchFirst(r"^类型不匹配：比较大小需要数或文，却得到“(.+)”和“(.+)”。$"))
+    if (auto m = 说明.matchFirst(r"^类型不匹配：比较大小需要数或文本，却得到“(.+)”和“(.+)”。$"))
         return "Type mismatch: comparison needs numbers or texts, but received \"" ~ m[1] ~ "\" and \"" ~ m[2] ~ "\".";
     if (auto m = 说明.matchFirst(r"^类型不匹配：(.+)需要数，却得到“(.+)”。$"))
         return "Type mismatch: " ~ m[1] ~ " needs a number, but received \"" ~ m[2] ~ "\".";
@@ -188,8 +188,8 @@ private string 英文诊断(string 说明)
 {
     auto 文本 = 英文诊断原文(说明);
     immutable string[string] 类型名 = [
-        "数": "number",
-        "文": "text",
+        "数值": "number",
+        "文本": "text",
         "真伪": "boolean",
         "表": "table",
         "空": "null",
