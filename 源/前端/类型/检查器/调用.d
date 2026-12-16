@@ -196,6 +196,16 @@ mixin template 调用检查()
                 return 空类型;
             case "内存屏障":
                 return 空类型;
+            case "文本地址":
+                检查内置参数(n, 0, 文本类型);
+                return 地址类型;
+            case "读内存数值":
+                检查内存地址参数(n, 0);
+                return 数值类型;
+            case "写内存数值":
+                检查内存地址参数(n, 0);
+                检查内存值参数(n, 1, 数值类型);
+                return 空类型;
             default:
                 foreach (i; 0 .. n.子.length)
                     尝试推断(n.子[i]);

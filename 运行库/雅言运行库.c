@@ -3107,6 +3107,23 @@ static yy_value yy_b_store64(yy_value *a, int n)
     return yy_nil();
 }
 
+static yy_value yy_b_load_num(yy_value *a, int n)
+{
+    volatile double *p;
+    yy_check_arity("读内存数值", n, 1, 1);
+    p = (volatile double *)(uintptr_t)yy_memory_byte(a[0]);
+    return yy_num(*p);
+}
+
+static yy_value yy_b_store_num(yy_value *a, int n)
+{
+    volatile double *p;
+    yy_check_arity("写内存数值", n, 2, 2);
+    p = (volatile double *)(uintptr_t)yy_memory_byte(a[0]);
+    *p = yy_get_num(a[1]);
+    return yy_nil();
+}
+
 #if defined(__x86_64__) || defined(__i386__)
 static uint8_t yy_port_in8(uint16_t port)
 {
@@ -3206,6 +3223,14 @@ static yy_value yy_b_memory_barrier(yy_value *a, int n)
     return yy_nil();
 }
 
+static yy_value yy_b_text_address(yy_value *a, int n)
+{
+    yy_check_arity("文本地址", n, 1, 1);
+    if (a[0].kind != YY_WEN)
+        yy_error_type("“文本地址”需要文本，却得到“%s”。", yy_type_name(&a[0]));
+    return yy_address((uint64_t)(uintptr_t)yy_text_data(a[0]));
+}
+
 static yy_value yy_b_command_argument_count(yy_value *a, int n)
 {
     yy_check_arity("命令行参数个数", n, 0, 0);
@@ -3264,6 +3289,9 @@ static const yy_builtin yy_builtins[] = {
     {"内存屏障", 0, 0, yy_b_memory_barrier},
     {"命令行参数个数", 0, 0, yy_b_command_argument_count},
     {"命令行参数", 0, 0, yy_b_command_arguments},
+    {"文本地址", 1, 1, yy_b_text_address},
+    {"读内存数值", 1, 1, yy_b_load_num},
+    {"写内存数值", 2, 2, yy_b_store_num},
 };
 
 yy_value yy_call(const char *name, yy_value *args, int argc)

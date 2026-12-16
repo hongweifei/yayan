@@ -93,7 +93,7 @@ string[] 编译命令(编译器 编, string C文件, string 输出,
             version (Windows)
             {
                 // Windows 默认栈只有一 MiB，递归稍深就会触到栈底；提高到八 MiB。
-                if (编.类型 == "clang" && 目标.名.startsWith("windows"))
+                if (编.类型 == "clang" && 目标.系统 == "windows")
                     命令 ~= "-Wl,/STACK:8388608";
             }
             命令 ~= ["-o", 输出, C文件];

@@ -208,7 +208,12 @@ string 宿主目标名()
         enum 系统 = "linux";
 
     version (AArch64)
-        enum 架构 = "arm64";
+    {
+        version (OSX)
+            enum 架构 = "arm64";
+        else
+            enum 架构 = "aarch64";
+    }
     else
         enum 架构 = "x86_64";
 

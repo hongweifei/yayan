@@ -18,6 +18,7 @@ import 前端.分析 : 分析源文件;
 import 前端.编译状态 : 包规则;
 import 驱动.构建模式 : 构建模式;
 import 驱动.工具链 : 编译器, 找C编译器;
+import 驱动.目标 : 编译目标, 解析目标;
 import 驱动.平台 : 查程序, 可执行后缀;
 import 驱动.项目模型 : 裸机配置;
 
@@ -408,8 +409,9 @@ int 编译裸机(string 源文件, string 输出, string[] 模块路径, bool �
         write(保留路径, C源);
     }
 
+    编译目标 裸机目标 = 解析目标("裸机");
     string[] 通用 = [
-        "--target=x86_64-unknown-none",
+        "--target=" ~ 裸机目标.三元组,
         "-march=x86-64",
         "-ffreestanding",
         "-fno-pic",

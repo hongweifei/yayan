@@ -5,7 +5,7 @@ import std.algorithm : canFind;
 import std.array : join, split;
 import std.file : exists, getcwd, mkdirRecurse, rmdirRecurse, write;
 import std.path : buildPath, dirName;
-import std.process : Config, execute;
+import std.process : Config, environment, execute;
 import std.stdio : writeln;
 import std.string : replace, splitLines;
 
@@ -40,6 +40,28 @@ shared static this()
     计数锁 = new Mutex;
 }
 
+/// 在工作区内为嵌套的 dub 调用准备临时目录与用户缓存，避免受限环境无法写入系统目录。
+private string[string] 构建工具环境()
+{
+    auto 根 = buildPath(共享项目根, "构建", "测试", "构建工具");
+    auto 临时目录 = buildPath(根, "临时");
+    auto 缓存目录 = buildPath(根, "缓存");
+    mkdirRecurse(临时目录);
+    mkdirRecurse(缓存目录);
+    string[string] 环境 = environment.toAA;
+    环境["TEMP"] = 临时目录;
+    环境["TMP"] = 临时目录;
+    环境["DUB_HOME"] = 缓存目录;
+    return 环境;
+}
+
+结果 执行DUB(string[] 参数, string 目录 = "")
+{
+    const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
+    const 结果值 = execute(参数, 构建工具环境(), Config.none, size_t.max, 工作目录);
+    return 结果(结果值.status, 结果值.output, false, "", "");
+}
+
 bool 初始化测试环境()
 {
     共享项目根 = getcwd();
@@ -53,7 +75,7 @@ bool 初始化测试环境()
     mkdirRecurse(基础临时);
     准备线程("主");
 
-    auto 构建 = 执行(["dub", "build", "--build=release"], 项目根);
+    auto 构建 = 执行DUB(["dub", "build", "--build=release"], 项目根);
     if (构建.码 != 0)
     {
         writeln("构建雅言失败：", 构建.输出);
