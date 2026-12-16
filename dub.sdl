@@ -11,7 +11,6 @@ configuration "application" {
     targetPath "构建"
     sourcePaths "源"
     mainSourceFile "源/主程序.d"
-    stringImportPaths "运行库" "运行库/裸机/x86_64"
 }
 
 configuration "unittest" {
@@ -19,8 +18,8 @@ configuration "unittest" {
     targetType "executable"
     targetName "雅言测试"
     targetPath "构建/测试"
-    sourcePaths "测试"
-    importPaths "测试"
+    sourcePaths "测试" "源/基础" "源/前端" "源/语言" "源/后端/中间表示" "源/后端/降级" "源/后端/映像" "源/后端/格式" "源/后端/架构/x86_64" "源/后端/架构/aarch64"
+    importPaths "测试" "源"
     mainSourceFile "测试/主程序.d"
 }
 

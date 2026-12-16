@@ -23,14 +23,6 @@ immutable string[string] 清单别名 = [
     "dependencies": "依赖",
     "path": "路径",
     "test": "测试",
-    "bare": "裸机",
-    "start": "启动",
-    "platform": "平台",
-    "link": "链接",
-    "boot": "引导",
-    "c_sources": "C源",
-    "asm_sources": "汇编源",
-    "heap": "堆",
 ];
 
 /// 把清单里的英文键改写为中文规范键，递归处理对象与数组。
@@ -79,7 +71,6 @@ private struct 清单数据
     string[] 模块路径;
     bool 公开全部 = true;
     string[] 公开模块;
-    裸机配置 裸机;
     依赖声明[] 依赖;
 }
 
@@ -216,42 +207,6 @@ private 依赖声明[] 读取依赖声明(JSONValue[string] 根对象)
     return 结果;
 }
 
-private 裸机配置 读取裸机配置(JSONValue[string] 根对象)
-{
-    if (!("裸机" in 根对象))
-        return 裸机配置.init;
-    auto 值 = 根对象["裸机"];
-    if (值.type != JSONType.object)
-        throw new Exception("项目清单：“裸机”应为对象。");
-    auto 对象 = 值.object;
-    foreach (键, 忽略; 对象)
-    {
-        if (键 != "启动" && 键 != "平台" && 键 != "链接" && 键 != "引导" &&
-            键 != "C源" && 键 != "汇编源" && 键 != "堆")
-            throw new Exception("项目清单：裸机配置含有未知字段“" ~ 键 ~ "”。");
-    }
-    裸机配置 结果;
-    结果.启动文件 = 取字符串(对象, "启动");
-    结果.平台文件 = 取字符串(对象, "平台");
-    结果.链接文件 = 取字符串(对象, "链接");
-    结果.引导文件 = 取字符串(对象, "引导");
-    结果.C源文件 = 取字符串数组(对象, "C源");
-    结果.汇编源文件 = 取字符串数组(对象, "汇编源");
-    if ("堆" in 对象)
-    {
-        auto 堆值 = 对象["堆"];
-        if (堆值.type == JSONType.integer)
-            结果.堆兆字节 = to!string(堆值.integer);
-        else if (堆值.type == JSONType.float_)
-            结果.堆兆字节 = to!string(堆值.floating);
-        else if (堆值.type == JSONType.string)
-            结果.堆兆字节 = 堆值.str;
-        else
-            throw new Exception("项目清单：裸机的“堆”应为整数、浮点数或字符串。");
-    }
-    return 结果;
-}
-
 /// 读取项目清单的公共部分。需要入口的项目在读完后再检查入口文件。
 private 清单数据 读取清单(string 清单, bool 需要入口)
 {
@@ -322,8 +277,6 @@ private 清单数据 读取清单(string 清单, bool 需要入口)
         数据.模块路径 = ["源", "模块"];
 
     数据.依赖 = 读取依赖声明(根对象);
-    if (需要入口)
-        数据.裸机 = 读取裸机配置(根对象);
     return 数据;
 }
 
@@ -333,22 +286,6 @@ private string[] 解析路径列表(string 根, string[] 列表)
     foreach (路径; 列表)
         结果 ~= 绝对路径(根, 路径);
     return 结果;
-}
-
-private void 解析裸机路径(string 根, ref 裸机配置 配置)
-{
-    if (配置.启动文件.length > 0)
-        配置.启动文件 = 绝对路径(根, 配置.启动文件);
-    if (配置.平台文件.length > 0)
-        配置.平台文件 = 绝对路径(根, 配置.平台文件);
-    if (配置.链接文件.length > 0)
-        配置.链接文件 = 绝对路径(根, 配置.链接文件);
-    if (配置.引导文件.length > 0)
-        配置.引导文件 = 绝对路径(根, 配置.引导文件);
-    foreach (ref 路径; 配置.C源文件)
-        路径 = 绝对路径(根, 路径);
-    foreach (ref 路径; 配置.汇编源文件)
-        路径 = 绝对路径(根, 路径);
 }
 
 private 依赖声明[] 绝对化依赖(string 根, 依赖声明[] 声明)
@@ -498,8 +435,6 @@ private string 解析一个依赖(ref 项目配置 项目, 依赖声明 声明, 
     项目.名称 = 数据.名称;
     项目.版本 = 数据.版本;
     项目.语言 = 数据.语言;
-    项目.裸机 = 数据.裸机;
-    解析裸机路径(项目.根目录, 项目.裸机);
 
     项目.入口 = 绝对路径(项目.根目录, 数据.入口);
     if (!exists(项目.入口) || !isFile(项目.入口))

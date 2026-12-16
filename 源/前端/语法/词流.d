@@ -178,9 +178,9 @@ mixin template 词流状态()
     }
 
     /// 读取名称。若当前已有预读词，先回退到它的起点。
-    protected string 取名称(string[] 终止, bool 止于数字 = false)
+    protected string 取名称(string[] 终止, bool 止于数字 = false, bool 允许关键字 = false)
     {
         对齐词法();
-        return 词法.读取名称(终止, 止于数字);
+        return 词法.读取名称(终止, 止于数字, 允许关键字);
     }
 }

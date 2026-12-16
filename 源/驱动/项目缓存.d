@@ -6,12 +6,12 @@ import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : SpanMode, dirEntries, exists, isDir, isFile, mkdirRecurse, read, readText,
     rmdirRecurse, write;
-import std.path : absolutePath, buildNormalizedPath, buildPath, extension, setExtension;
+import std.path : absolutePath, buildNormalizedPath, buildPath, dirSeparator, extension;
 import std.string : strip;
 
-import 驱动.平台 : 路径分隔符;
 import 驱动.命令行 : 版本号;
-import 驱动.工具链 : 找C编译器;
+import 驱动.目标 : 解析目标;
+import 驱动.运行库路径 : 定位平台目录, 定位运行库根;
 import 驱动.项目模型 : 项目配置;
 
 private void 加入文本(ref SHA256 哈希, string 文本)
@@ -24,7 +24,7 @@ private void 收集雅言文件(string 根, string 构建目录, ref string[] �
 {
     if (!exists(根) || !isDir(根))
         return;
-    auto 构建前缀 = 构建目录 ~ 路径分隔符();
+    auto 构建前缀 = 构建目录.length > 0 ? buildNormalizedPath(构建目录) : "";
     foreach (项; dirEntries(根, SpanMode.depth))
     {
         if (项.isDir)
@@ -32,23 +32,50 @@ private void 收集雅言文件(string 根, string 构建目录, ref string[] �
         if (extension(项.name) != ".雅")
             continue;
         auto 路径 = buildNormalizedPath(absolutePath(项.name));
-        if (构建目录.length > 0 && 路径.startsWith(构建前缀))
+        if (构建前缀.length > 0 && (路径 == 构建前缀 ||
+            路径.startsWith(构建前缀 ~ dirSeparator)))
             continue;
         文件 ~= 路径;
     }
 }
 
-/// 整包摘要：清单、项目、模块搜索路径、依赖与标准库中的源文件、编译器版本、
-/// C 编译器路径、构建模式、目标与目标专用配置。
+private void 加入雅言目录摘要(ref SHA256 哈希, string 根, string 标签)
+{
+    加入文本(哈希, 标签);
+    if (!exists(根) || !isDir(根))
+        return;
+    const 绝对根 = buildNormalizedPath(absolutePath(根));
+    string[] 文件;
+    foreach (项; dirEntries(根, SpanMode.depth))
+    {
+        if (项.isDir || extension(项.name) != ".雅")
+            continue;
+        文件 ~= buildNormalizedPath(absolutePath(项.name));
+    }
+    文件.sort;
+    foreach (路径; 文件)
+    {
+        auto 相对 = 路径.length > 绝对根.length ? 路径[绝对根.length .. $] : 路径;
+        if (相对.length > 0 && (相对[0] == '/' || 相对[0] == '\\'))
+            相对 = 相对[1 .. $];
+        加入文本(哈希, 相对);
+        try
+            哈希.put(cast(const(ubyte)[]) read(路径));
+        catch (Exception e)
+            throw new Exception("无法读取运行库源文件“" ~ 路径 ~ "”：" ~ e.msg);
+        哈希.put(cast(const(ubyte)[]) "\n");
+    }
+}
+
+/// 整包摘要：清单、项目、模块搜索路径、依赖与标准库源码、编译器版本、
+/// 构建模式、目标，以及解析出的运行库与平台适配模块源码。
 string 项目摘要(项目配置 项目, string 入口, string 输出, string 构建模式 = "标准",
-    string[] 搜索目录 = null, string 目标 = "宿主", string 附加配置 = "")
+    string[] 搜索目录 = null, string 目标 = "宿主")
 {
     SHA256 哈希;
     加入文本(哈希, 版本号);
     加入文本(哈希, 构建模式);
     加入文本(哈希, 目标);
-    if (附加配置.length > 0)
-        加入文本(哈希, 附加配置);
     加入文本(哈希, 项目.清单);
     try
         加入文本(哈希, readText(项目.清单));
@@ -58,7 +85,13 @@ string 项目摘要(项目配置 项目, string 入口, string 输出, string �
     加入文本(哈希, 入口);
     加入文本(哈希, 输出);
     加入文本(哈希, 项目.语言);
-    加入文本(哈希, 找C编译器().路径);
+
+    auto 编译目标 = 解析目标(目标);
+    const 运行库根 = 定位运行库根();
+    const 平台目录 = 定位平台目录(运行库根, 编译目标);
+    加入雅言目录摘要(哈希, 运行库根, "运行库");
+    加入雅言目录摘要(哈希, 平台目录, "平台");
+
     foreach (路径; 项目.模块路径)
         加入文本(哈希, 路径);
     auto 依赖名 = 项目.依赖表.keys;
@@ -115,13 +148,10 @@ private string 缓存文件(项目配置 项目, string 类别)
     return buildPath(项目.构建目录, "." ~ 类别 ~ "摘要");
 }
 
-bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要,
-    string 目标 = "宿主")
+bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要)
 {
     auto 文件 = 缓存文件(项目, 类别);
     if (!exists(输出) || !exists(文件))
-        return false;
-    if (目标 == "裸机" && !exists(setExtension(输出, "elf")))
         return false;
     try
         return strip(readText(文件)) == 摘要;

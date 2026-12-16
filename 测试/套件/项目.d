@@ -4,6 +4,7 @@ import std.algorithm : canFind;
 import std.file : exists, mkdirRecurse, readText;
 import std.json : parseJSON;
 import std.path : buildPath;
+import std.process : environment;
 
 import 支持;
 
@@ -179,8 +180,56 @@ void 测试项目()
          缓存运行二.输出.canFind("2"),
          "项目：项目外模块搜索路径中的源文件变化应使缓存失效");
 
+    const 运行库缓存根 = buildPath(临时, "运行库缓存");
+    const 运行库副本 = buildPath(运行库缓存根, "运行库");
+    const 运行库项目 = buildPath(运行库缓存根, "项目");
+    mkdirRecurse(buildPath(运行库项目, "源"));
+    复制目录(buildPath(项目根, "运行库", "雅言"), buildPath(运行库副本, "雅言"));
+    复制目录(buildPath(项目根, "运行库", "平台"), buildPath(运行库副本, "平台"));
+    写文本(buildPath(运行库项目, "源", "主程序.雅"), `输出“运行库缓存”。` ~ "\n");
+    写文本(buildPath(运行库项目, "项目.json"),
+        `{` ~ "\n" ~
+        `  "项目": { "名称": "运行库缓存", "入口": "源/主程序.雅" },` ~ "\n" ~
+        `  "模块": { "搜索路径": ["源"] }` ~ "\n" ~
+        `}` ~ "\n");
+    string[string] 运行环境 = environment.toAA;
+    运行环境["YAYAN_RUNTIME"] = buildPath(运行库副本, "雅言");
+    const 首次构建 = 执行带环境([雅言, "构建"], 运行环境, 运行库项目);
+    const 二次构建 = 执行带环境([雅言, "构建"], 运行环境, 运行库项目);
+    const 运行库入口 = buildPath(运行库副本, "雅言", "运行库.雅");
+    写文本(运行库入口, readText(运行库入口) ~ `“运行库缓存刷新。”` ~ "\n");
+    const 三次构建 = 执行带环境([雅言, "构建"], 运行环境, 运行库项目);
+    const 平台入口 = buildPath(宿主平台目录(运行库副本), "平台.雅");
+    写文本(平台入口, readText(平台入口) ~ `“平台缓存刷新。”` ~ "\n");
+    const 四次构建 = 执行带环境([雅言, "构建"], 运行环境, 运行库项目);
+    断言(首次构建.码 == 0 && 首次构建.输出.canFind("已生成可执行文件") &&
+         二次构建.码 == 0 && 二次构建.输出.canFind("已是最新") &&
+         三次构建.码 == 0 && 三次构建.输出.canFind("已生成可执行文件") &&
+         四次构建.码 == 0 && 四次构建.输出.canFind("已生成可执行文件"),
+         "项目：运行库与平台源码变化应使缓存失效");
+
     const 项目清理 = 运行项目(示例项目, "清理");
     断言(项目清理.码 == 0 && !buildPath(示例项目, "构建").exists, "项目：清理应删除构建目录");
     const 重复新建 = 运行项目(项目区, "新建", ["示例"]);
     断言(重复新建.码 != 0 && 重复新建.输出.canFind("不是空目录"), "项目：新建应拒绝覆盖已有项目");
+}
+
+private string 宿主平台目录(string 运行库副本)
+{
+    version (Windows)
+        return buildPath(运行库副本, "平台", "Windows");
+    else version (OSX)
+    {
+        version (AArch64)
+            return buildPath(运行库副本, "平台", "MacOS", "aarch64");
+        else
+            return buildPath(运行库副本, "平台", "MacOS", "x86_64");
+    }
+    else
+    {
+        version (AArch64)
+            return buildPath(运行库副本, "平台", "Linux", "aarch64");
+        else
+            return buildPath(运行库副本, "平台", "Linux", "x86_64");
+    }
 }

@@ -1,10 +1,10 @@
 module 打包;
 
-import std.algorithm : startsWith;
+import std.algorithm : canFind, startsWith;
 import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : SpanMode, copy, dirEntries, exists, mkdirRecurse, read, readText,
-    rmdirRecurse, thisExePath, write;
+    remove, rmdirRecurse, thisExePath, write;
 import std.path : buildPath, dirName;
 import std.process : Config, environment, execute;
 import std.regex : matchFirst, regex;
@@ -67,7 +67,10 @@ void 复制目录(string 源, string 目标)
         if (条目.isDir)
             mkdirRecurse(目标路径);
         else
+        {
+            mkdirRecurse(dirName(目标路径));
             copy(条目.name, 目标路径);
+        }
     }
 }
 
@@ -162,6 +165,8 @@ int main(string[] 参数)
 
         copy(编译器, buildPath(包, "雅言" ~ 后缀));
         复制目录(buildPath(根, "标准库"), buildPath(包, "标准库"));
+        复制目录(buildPath(根, "运行库", "雅言"), buildPath(包, "运行库", "雅言"));
+        复制目录(buildPath(根, "运行库", "平台"), buildPath(包, "运行库", "平台"));
         复制目录(buildPath(根, "文档"), buildPath(包, "文档"));
         复制目录(buildPath(根, "示例"), buildPath(包, "示例"));
         copy(buildPath(根, "README.md"), buildPath(包, "README.md"));
@@ -179,9 +184,27 @@ int main(string[] 参数)
 
         if (是宿主)
         {
-            执行命令([buildPath(包, "雅言" ~ 后缀), "版本"], 包, "打包后的编译器无法运行");
-            执行命令([buildPath(包, "雅言" ~ 后缀), "检查", buildPath(包, "示例", "阶乘.雅")],
+            const 打包编译器 = buildPath(包, "雅言" ~ 后缀);
+            执行命令([打包编译器, "版本"], 包, "打包后的编译器无法运行");
+            执行命令([打包编译器, "检查", buildPath(包, "示例", "阶乘.雅")],
                 包, "打包后的编译器无法解析标准库");
+            const 冒烟目录 = buildPath(包, "构建");
+            const 冒烟源 = buildPath(包, "冒烟.雅");
+            const 冒烟程序 = buildPath(冒烟目录, "冒烟" ~ 后缀);
+            scope (exit)
+            {
+                if (exists(冒烟源))
+                    remove(冒烟源);
+                if (exists(冒烟目录))
+                    rmdirRecurse(冒烟目录);
+            }
+            write(冒烟源, "输出“打包冒烟”。\n");
+            执行命令([打包编译器, "编译", 冒烟源, "-o", 冒烟程序], 包,
+                "打包后的编译器无法编译程序");
+            const 运行输出 = 执行命令([冒烟程序], 包,
+                "打包后的编译器生成的程序无法运行");
+            if (!运行输出.canFind("打包冒烟"))
+                throw new Exception("打包后的编译器生成的程序输出不符合预期：" ~ 运行输出.strip);
         }
         else
             writeln("目标平台的编译器不能在本机运行，跳过冒烟检查。");

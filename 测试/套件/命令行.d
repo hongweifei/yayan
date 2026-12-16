@@ -7,6 +7,7 @@ import std.path : buildPath;
 import std.string : strip;
 
 import 支持;
+import 格式校验 : ELF机器类型, PE机器类型, MachO常量, 校验ELF, 校验PE, 校验MachO;
 
 void 测试命令行()
 {
@@ -467,10 +468,18 @@ void 测试命令行()
     断言(默认运行.码 == 0 && 无换行(默认运行.输出) == "默认", "命令行：默认输出程序应可运行");
 
     const 转译源 = 写源("转译", `输出“译”。` ~ "\n");
-    const 转译文件 = buildPath(临时, "转译.c");
+    const 转译文件 = buildPath(临时, "转译.ir");
     const 转译日志 = 执行([雅言, "转译", 转译源, "-o", 转译文件]);
-    断言(转译日志.码 == 0 && 转译文件.exists && readText(转译文件).canFind("int main"),
-         "命令行：转译应生成包含主函数的 C 源码");
+    const 转译文本 = 转译文件.exists ? readText(转译文件) : "";
+    断言(转译日志.码 == 0 && 转译文件.exists &&
+         转译文本.canFind("模块 程序") && 转译文本.canFind("函数 __入口") &&
+         转译文本.canFind("指令表") && 转译文本.canFind("运行库·输出值"),
+         "命令行：转译应生成目标无关中间表示文本");
+    const 默认转译 = 执行([雅言, "转译", 转译源]);
+    const 默认转译文件 = buildPath(临时, "转译.ir");
+    断言(默认转译.码 == 0 && 默认转译文件.exists &&
+         readText(默认转译文件).canFind("模块 程序"),
+         "命令行：转译默认输出扩展名应为 .ir");
 
     const 断言源 = 写源("断言构建", `以一等于二求断言。` ~ "\n");
     const 标准程序 = buildPath(临时, "标准断言" ~ 后缀);
@@ -485,15 +494,11 @@ void 测试命令行()
     断言(发布编译.码 == 0 && 发布运行.码 == 0,
          "命令行：发布构建应关闭断言");
 
-    const 调试C = buildPath(临时, "调试行映射.c");
-    const 调试转译 = 执行([雅言, "转译", 断言源, "-o", 调试C, "--调试"]);
-    断言(调试转译.码 == 0 && 调试C.exists && readText(调试C).canFind("#line "),
-         "命令行：调试转译应生成行映射");
-
-    const 标准C = buildPath(临时, "标准行映射.c");
-    const 标准转译 = 执行([雅言, "转译", 断言源, "-o", 标准C]);
-    断言(标准转译.码 == 0 && 标准C.exists && !readText(标准C).canFind("#line "),
-         "命令行：标准转译不应生成行映射");
+    const 调试转译文件 = buildPath(临时, "调试转译.ir");
+    const 调试转译 = 执行([雅言, "转译", 断言源, "-o", 调试转译文件, "--调试"]);
+    断言(调试转译.码 == 0 && 调试转译文件.exists &&
+         readText(调试转译文件).canFind("函数 __入口"),
+         "命令行：调试模式转译应正常输出中间表示");
 
     const 调试程序 = buildPath(临时, "调试断言" ~ 后缀);
     const 调试编译 = 执行([雅言, "编译", 断言源, "-o", 调试程序, "--调试"]);
@@ -507,43 +512,92 @@ void 测试命令行()
     const 英文检查 = 执行([雅言, "check", 检查错误源, "--language", "chinese"]);
     断言(英文检查.码 == 1 && 英文检查.输出.canFind("类型不匹配"),
          "命令行：check 与 --language 英文写法应可用");
-    // 发行布局：可执行文件与标准库目录相邻时应能解析标准库。
+    // 发行布局：可执行文件与标准库及运行库目录相邻时应能解析并编译运行。
     const 布局区 = buildPath(临时, "发行布局");
     mkdirRecurse(buildPath(布局区, "标准库"));
     copy(雅言, buildPath(布局区, "雅言" ~ 后缀));
     copy(buildPath(项目根, "标准库", "数学.雅"), buildPath(布局区, "标准库", "工具.雅"));
+    复制目录(buildPath(项目根, "运行库", "雅言"), buildPath(布局区, "运行库", "雅言"));
+    复制目录(buildPath(项目根, "运行库", "平台"), buildPath(布局区, "运行库", "平台"));
     写文本(buildPath(布局区, "布局.雅"), `引入《工具》。
 输出求三的阶乘。
 `);
-    const 布局检查 = 执行([buildPath(布局区, "雅言" ~ 后缀), "检查", buildPath(布局区, "布局.雅")]);
-    断言(布局检查.码 == 0, "命令行：可执行文件与标准库相邻时应能解析标准库");
+    const 布局编译器 = buildPath(布局区, "雅言" ~ 后缀);
+    const 布局程序 = buildPath(布局区, "布局" ~ 后缀);
+    const 布局编译 = 执行([布局编译器, "编译", buildPath(布局区, "布局.雅"),
+        "-o", 布局程序], 布局区);
+    断言(布局编译.码 == 0 && 布局程序.exists,
+         "命令行：可执行文件与标准库及运行库相邻时应能编译");
+    const 布局运行 = 布局程序.exists ? 运行程序(布局程序) : 结果.init;
+    断言(布局运行.码 == 0 && 无换行(布局运行.输出) == "6",
+         "命令行：发行布局编译的程序应能解析运行库并运行");
     const 打包构建 = 执行DUB(["dub", "build", "--config=打包"], 项目根);
     断言(打包构建.码 == 0, "命令行：打包配置应能编译：" ~ 打包构建.输出);
-    // 交叉目标：平台名解析与 zig 交叉编译。
+    // 交叉目标：平台名解析与原生多格式生成，不依赖 zig 等外部工具链。
     const 交叉源 = 写源("交叉", `输出“甲”。` ~ "\n");
     const 无目标 = 执行([雅言, "编译", 交叉源, "--目标", "plan9-x86"]);
     断言(无目标.码 == 1 && 无目标.输出.canFind("未知的编译目标"),
          "命令行：未知编译目标应报告");
 
-    const 交叉输出 = 临时 ~ "交叉版";
-    auto zig = 执行(["zig", "version"]);
-    if (zig.码 == 0)
+    const(ubyte)[] 生成目标(string 目标, string 文件名, out int 码)
     {
-        const 交叉编译 = 执行([雅言, "编译", 交叉源, "--目标", "linux-x86_64", "-o", 交叉输出]);
-        断言(交叉编译.码 == 0 && 交叉输出.exists, "命令行：交叉目标应生成可执行文件");
-        if (交叉输出.exists)
-        {
-            const 字节 = cast(const(ubyte)[]) read(交叉输出);
-            断言(字节.length > 4 && 字节[0] == 0x7F && 字节[1] == 'E' && 字节[2] == 'L' && 字节[3] == 'F',
-                 "命令行：交叉目标应生成目标平台格式");
-        }
+        const 输出 = buildPath(临时, 文件名);
+        const 编译 = 执行([雅言, "编译", 交叉源, "--目标", 目标, "-o", 输出]);
+        码 = 编译.码;
+        const(ubyte)[] 空;
+        return 输出.exists ? cast(const(ubyte)[]) read(输出) : 空;
     }
-    else
-    {
-        const 缺Zig = 执行([雅言, "编译", 交叉源, "--目标", "linux-x86_64", "-o", 交叉输出]);
-        断言(缺Zig.码 == 1 && 缺Zig.输出.canFind("zig"),
-             "命令行：缺少 zig 时交叉编译应报告");
-    }
+
+    int Linux码;
+    const Linux字节 = 生成目标("linux-x86_64", "交叉Linux", Linux码);
+    auto Linux检查 = 校验ELF(Linux字节);
+    断言(Linux码 == 0 && Linux检查.通过() &&
+         Linux检查.机器类型 == ELF机器类型.x86_64,
+         "命令行：linux-x86_64 应生成合法 x86_64 ELF");
+
+    int LinuxArm码;
+    const LinuxArm字节 = 生成目标("linux-aarch64", "交叉LinuxArm64", LinuxArm码);
+    auto LinuxArm检查 = 校验ELF(LinuxArm字节);
+    断言(LinuxArm码 == 0 && LinuxArm检查.通过() &&
+         LinuxArm检查.文件类型 == 2 && LinuxArm检查.机器类型 == ELF机器类型.aarch64,
+         "命令行：linux-aarch64 应生成合法 ELF64 机器 183");
+
+    int Windows码;
+    const Windows字节 = 生成目标("windows-x86_64", "交叉Windows.exe", Windows码);
+    auto Windows检查 = 校验PE(Windows字节);
+    断言(Windows码 == 0 && Windows检查.通过() &&
+         Windows检查.机器类型 == PE机器类型.x86_64,
+         "命令行：windows-x86_64 应生成合法 x86_64 PE");
+
+    int WindowsArm码;
+    const WindowsArm字节 = 生成目标("windows-aarch64", "交叉WindowsArm64.exe", WindowsArm码);
+    auto WindowsArm检查 = 校验PE(WindowsArm字节);
+    断言(WindowsArm码 == 0 && WindowsArm检查.通过() &&
+         WindowsArm检查.机器类型 == PE机器类型.arm64 &&
+         WindowsArm检查.机器类型 == 0xAA64,
+         "命令行：windows-aarch64 应生成合法 ARM64 PE");
+
+    int Mac码;
+    const Mac字节 = 生成目标("macos-x86_64", "交叉MacX64", Mac码);
+    auto Mac检查 = 校验MachO(Mac字节);
+    断言(Mac码 == 0 && Mac检查.通过() &&
+         Mac检查.CPU类型 == MachO常量.CPU_X86_64,
+         "命令行：macos-x86_64 应生成合法 x86_64 Mach-O");
+
+    int MacArm码;
+    const MacArm字节 = 生成目标("macos-arm64", "交叉MacArm64", MacArm码);
+    auto MacArm检查 = 校验MachO(MacArm字节, true);
+    断言(MacArm码 == 0 && MacArm检查.通过() &&
+         MacArm检查.CPU类型 == MachO常量.CPU_ARM64 &&
+         MacArm检查.存在代码签名 && MacArm检查.签名哈希匹配,
+         "命令行：macos-arm64 应生成带有效代码签名的 ARM64 Mach-O");
+
+    int 裸机码;
+    const 裸机字节 = 生成目标("裸机", "交叉裸机.elf", 裸机码);
+    auto 裸机检查 = 校验ELF(裸机字节);
+    断言(裸机码 == 0 && 裸机检查.通过() &&
+         裸机检查.文件类型 == 2 && 裸机检查.机器类型 == ELF机器类型.x86_64,
+         "命令行：裸机应生成合法 x86_64 ELF64");
     const 交叉构建 = 执行DUB(["dub", "build", "--config=交叉构建"], 项目根);
     断言(交叉构建.码 == 0, "命令行：交叉构建配置应能编译：" ~ 交叉构建.输出);
 }

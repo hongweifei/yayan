@@ -3,7 +3,7 @@ module 支持;
 import core.sync.mutex : Mutex;
 import std.algorithm : canFind;
 import std.array : join, split;
-import std.file : exists, getcwd, mkdirRecurse, rmdirRecurse, write;
+import std.file : SpanMode, copy, dirEntries, exists, getcwd, mkdirRecurse, rmdirRecurse, write;
 import std.path : buildPath, dirName;
 import std.process : Config, environment, execute;
 import std.stdio : writeln;
@@ -127,6 +127,32 @@ string 文本(结果 值)
     const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
     const 结果值 = execute(参数, null, Config.none, size_t.max, 工作目录);
     return 结果(结果值.status, 结果值.output, false, "", "");
+}
+
+结果 执行带环境(string[] 参数, string[string] 环境, string 目录 = "")
+{
+    const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
+    const 结果值 = execute(参数, 环境, Config.none, size_t.max, 工作目录);
+    return 结果(结果值.status, 结果值.output, false, "", "");
+}
+
+void 复制目录(string 源, string 目标)
+{
+    mkdirRecurse(目标);
+    foreach (项; dirEntries(源, SpanMode.depth))
+    {
+        auto 相对 = 项.name[源.length .. $];
+        if (相对.length > 0 && (相对[0] == '/' || 相对[0] == '\\'))
+            相对 = 相对[1 .. $];
+        auto 目标路径 = buildPath(目标, 相对);
+        if (项.isDir)
+            mkdirRecurse(目标路径);
+        else
+        {
+            mkdirRecurse(目标路径.dirName);
+            copy(项.name, 目标路径);
+        }
+    }
 }
 
 结果 运行程序(string 可执行)

@@ -1,3 +1,5 @@
+/// 仅用于交叉构建雅言编译器本体。雅言用户程序的交叉编译由自研原生后端完成，
+/// 不需要本工具的 zig/LDC；本工具仍需目标平台的 D 运行时与 C 工具链。
 module 交叉构建;
 
 import std.algorithm : endsWith, sort;
@@ -22,7 +24,7 @@ else
     enum 是Windows = false;
 }
 
-/// 一个交叉目标需要的全部构建参数。
+/// 交叉构建编译器本体的一个目标所需参数。
 struct 交叉目标
 {
     string 名;
@@ -228,9 +230,7 @@ void 编译目标文件(string 根, 交叉目标 目标, string ldc, string 输�
     mkdirRecurse(输出目录);
     string[] 命令 = [ldc, "-mtriple=" ~ 目标.三元组, "-O2", "-release", "-oq", "-c"];
     命令 ~= 源文件;
-    命令 ~= ["-J" ~ buildPath(根, "运行库"),
-        "-J" ~ buildPath(根, "运行库", "裸机", "x86_64"),
-        "-I" ~ buildPath(根, "源"), "-od=" ~ 输出目录];
+    命令 ~= ["-I" ~ buildPath(根, "源"), "-od=" ~ 输出目录];
     执行命令(命令, 根, "编译目标文件失败");
 }
 
