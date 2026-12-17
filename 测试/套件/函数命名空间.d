@@ -1,10 +1,10 @@
-module 套件.函数命名空间;
+module 测试.套件.函数命名空间;
 
 import std.algorithm : canFind;
 import std.file : mkdirRecurse;
 import std.path : buildPath;
 
-import 支持;
+import 测试.支持;
 
 void 测试函数命名空间()
 {

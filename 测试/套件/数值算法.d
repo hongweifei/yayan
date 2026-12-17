@@ -1,10 +1,10 @@
-module 套件.数值算法;
+module 测试.套件.数值算法;
 
 import std.algorithm : canFind;
 import std.conv : to;
 import std.math : abs, cos, sin, tan, PI;
 
-import 支持;
+import 测试.支持;
 
 private void 验证运行失败(string 名, string 源码, string[] 片段, string 说明)
 {

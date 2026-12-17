@@ -1,4 +1,4 @@
-module 套件.项目;
+module 测试.套件.项目;
 
 import std.algorithm : canFind;
 import std.file : exists, mkdirRecurse, readText;
@@ -6,7 +6,7 @@ import std.json : parseJSON;
 import std.path : buildPath;
 import std.process : environment;
 
-import 支持;
+import 测试.支持;
 
 void 测试项目()
 {

@@ -1,0 +1,5 @@
+name "核心"
+targetType "library"
+targetPath "../../构建/库"
+sourcePaths "."
+importPaths "."

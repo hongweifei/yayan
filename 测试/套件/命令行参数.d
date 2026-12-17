@@ -1,9 +1,9 @@
-module 套件.命令行参数;
+module 测试.套件.命令行参数;
 
 import std.algorithm : canFind;
 import std.conv : to;
 
-import 支持;
+import 测试.支持;
 
 /// 程序读取命令行参数：整张参数表、参数个数、按下标取值，以及英文别名。
 void 测试命令行参数()

@@ -1,8 +1,8 @@
-module 套件.记录;
+module 测试.套件.记录;
 
 import std.path : buildPath;
 
-import 支持;
+import 测试.支持;
 
 void 测试记录()
 {

@@ -1,38 +1,38 @@
-module 主程序;
+module 测试.主程序;
 
 import std.algorithm : min;
 import std.parallelism : TaskPool, totalCPUs, task;
 import std.stdio : writeln;
 
-import 支持;
-import 套件.命令行 : 测试命令行;
-import 套件.项目 : 测试项目;
-import 套件.包路径 : 测试包路径;
-import 套件.依赖 : 测试依赖;
-import 套件.包可见性 : 测试包可见性;
-import 套件.函数命名空间 : 测试函数命名空间;
-import 套件.示例 : 测试示例;
-import 套件.分组与标点 : 测试分组与标点;
-import 套件.多语言 : 测试多语言;
-import 套件.内存与类型 : 测试内存与类型;
-import 套件.内存压力 : 测试内存压力;
-import 套件.编译期错误 : 测试编译期错误;
-import 套件.记录 : 测试记录;
-import 套件.映射 : 测试映射;
-import 套件.枚举 : 测试枚举;
-import 套件.整数与位运算 : 测试整数与位运算;
-import 套件.六十四位 : 测试六十四位;
-import 套件.运行时错误 : 测试运行时错误;
-import 套件.裸机项目 : 测试裸机项目;
-import 套件.自然句式 : 测试自然句式;
-import 套件.尾调用 : 测试尾调用;
-import 套件.命令行参数 : 测试命令行参数;
-import 套件.输入与随机 : 测试输入与随机;
-import 套件.数值算法 : 测试数值算法;
-import 套件.映像格式 : 测试映像格式;
-import 套件.中间表示 : 测试中间表示;
-import 套件.后端x86_64 : 测试后端x86_64;
-import 套件.后端aarch64 : 测试后端aarch64;
+import 测试.支持;
+import 测试.套件.命令行 : 测试命令行;
+import 测试.套件.项目 : 测试项目;
+import 测试.套件.包路径 : 测试包路径;
+import 测试.套件.依赖 : 测试依赖;
+import 测试.套件.包可见性 : 测试包可见性;
+import 测试.套件.函数命名空间 : 测试函数命名空间;
+import 测试.套件.示例 : 测试示例;
+import 测试.套件.分组与标点 : 测试分组与标点;
+import 测试.套件.多语言 : 测试多语言;
+import 测试.套件.内存与类型 : 测试内存与类型;
+import 测试.套件.内存压力 : 测试内存压力;
+import 测试.套件.编译期错误 : 测试编译期错误;
+import 测试.套件.记录 : 测试记录;
+import 测试.套件.映射 : 测试映射;
+import 测试.套件.枚举 : 测试枚举;
+import 测试.套件.整数与位运算 : 测试整数与位运算;
+import 测试.套件.六十四位 : 测试六十四位;
+import 测试.套件.运行时错误 : 测试运行时错误;
+import 测试.套件.裸机项目 : 测试裸机项目;
+import 测试.套件.自然句式 : 测试自然句式;
+import 测试.套件.尾调用 : 测试尾调用;
+import 测试.套件.命令行参数 : 测试命令行参数;
+import 测试.套件.输入与随机 : 测试输入与随机;
+import 测试.套件.数值算法 : 测试数值算法;
+import 测试.套件.映像格式 : 测试映像格式;
+import 测试.套件.中间表示 : 测试中间表示;
+import 测试.套件.后端x86_64 : 测试后端x86_64;
+import 测试.套件.后端aarch64 : 测试后端aarch64;
 
 /// 每个套件在独立线程里运行，临时目录按套件分开。
 /// 套件内部按书写顺序执行，套件之间并行。

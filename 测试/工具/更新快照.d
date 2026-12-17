@@ -1,4 +1,4 @@
-module 更新快照;
+module 测试.工具.更新快照;
 
 import std.file : exists, getcwd, write;
 import std.path : buildPath;

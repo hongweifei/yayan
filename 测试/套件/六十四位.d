@@ -1,8 +1,8 @@
-module 套件.六十四位;
+module 测试.套件.六十四位;
 
 import std.algorithm : canFind;
 
-import 支持;
+import 测试.支持;
 
 void 测试六十四位()
 {

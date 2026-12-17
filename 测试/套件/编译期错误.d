@@ -1,9 +1,9 @@
-module 套件.编译期错误;
+module 测试.套件.编译期错误;
 
 import std.algorithm : canFind;
 import std.array : join;
 
-import 支持;
+import 测试.支持;
 
 void 测试编译期错误()
 {

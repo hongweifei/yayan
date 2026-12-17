@@ -1,9 +1,9 @@
-module 套件.映射;
+module 测试.套件.映射;
 
 import std.algorithm : canFind;
 import std.path : buildPath;
 
-import 支持;
+import 测试.支持;
 
 void 测试映射()
 {

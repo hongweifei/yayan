@@ -1,11 +1,11 @@
-module 套件.示例;
+module 测试.套件.示例;
 
 import std.algorithm : canFind, endsWith, filter, sort;
 import std.array : array, join;
 import std.file : SpanMode, dirEntries;
 import std.path : baseName, buildPath, stripExtension;
 
-import 支持;
+import 测试.支持;
 
 void 测试示例()
 {

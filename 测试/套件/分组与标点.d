@@ -1,8 +1,8 @@
-module 套件.分组与标点;
+module 测试.套件.分组与标点;
 
 import std.algorithm : canFind;
 
-import 支持;
+import 测试.支持;
 
 void 测试分组与标点()
 {

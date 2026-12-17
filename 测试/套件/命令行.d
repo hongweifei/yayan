@@ -1,4 +1,4 @@
-module 套件.命令行;
+module 测试.套件.命令行;
 
 import std.algorithm : all, canFind;
 import std.file : copy, exists, mkdirRecurse, read, readText;
@@ -6,8 +6,8 @@ import std.json : parseJSON;
 import std.path : buildPath;
 import std.string : strip;
 
-import 支持;
-import 格式校验 : ELF检查结果, ELF机器类型, ELF权限, ELF程序头类型,
+import 测试.支持;
+import 测试.格式校验 : ELF检查结果, ELF机器类型, ELF权限, ELF程序头类型,
     PE机器类型, MachO常量, 校验ELF, 校验PE, 校验MachO;
 
 private bool 动态槽均在可写段(const ref ELF检查结果 检查)

@@ -1,4 +1,4 @@
-module 套件.多语言;
+module 测试.套件.多语言;
 
 import std.algorithm : canFind;
 import std.array : join;
@@ -6,7 +6,7 @@ import std.file : mkdirRecurse;
 import std.path : buildPath;
 import std.regex : matchFirst, regex;
 
-import 支持;
+import 测试.支持;
 
 void 测试多语言()
 {

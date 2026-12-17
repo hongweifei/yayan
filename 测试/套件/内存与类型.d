@@ -1,10 +1,10 @@
-module 套件.内存与类型;
+module 测试.套件.内存与类型;
 
 import std.algorithm : canFind;
 import std.array : join;
 import std.path : buildPath;
 
-import 支持;
+import 测试.支持;
 
 void 测试内存与类型()
 {

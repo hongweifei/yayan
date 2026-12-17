@@ -6,14 +6,11 @@ import std.conv : to;
 import std.datetime.stopwatch : AutoStart, StopWatch;
 import std.file : SpanMode, dirEntries, exists, getcwd, mkdirRecurse, readText, write;
 import std.path : baseName, buildPath, dirName, extension, stripExtension;
-import std.process : Config, execute;
 import std.stdio : stderr, writefln, writeln;
 import std.string : splitLines, strip;
 
-version (Windows)
-    enum 可执行后缀 = ".exe";
-else
-    enum 可执行后缀 = "";
+import 公共.目标模型 : 宿主目标;
+import 公共.外部命令 : 运行命令;
 
 struct 样本结果
 {
@@ -38,7 +35,8 @@ struct 基线数据
 int main(string[] 参数)
 {
     const 项目根 = getcwd();
-    const 编译器 = buildPath(项目根, "构建", "雅言" ~ 可执行后缀);
+    const 宿主 = 宿主目标();
+    const 编译器 = buildPath(项目根, "构建", "雅言" ~ 宿主.后缀);
     const 样本目录 = buildPath(项目根, "基准", "样本");
     const 输出目录 = buildPath(项目根, "构建", "基准");
     string 基线路径 = buildPath(项目根, "基准", "基线.txt");
@@ -115,13 +113,12 @@ int main(string[] 参数)
     foreach (源; 源文件)
     {
         const 名称 = stripExtension(baseName(源));
-        const 可执行 = buildPath(输出目录, 名称 ~ 可执行后缀);
-        const 编译 = execute([编译器, "编译", 源, "-o", 可执行, "--发布"],
-            null, Config.none, size_t.max, 项目根);
-        if (编译.status != 0)
+        const 可执行 = buildPath(输出目录, 名称 ~ 宿主.后缀);
+        const 编译 = 运行命令([编译器, "编译", 源, "-o", 可执行, "--发布"], 项目根);
+        if (编译.状态 != 0)
         {
             stderr.writeln("编译基准失败：", 名称);
-            stderr.write(编译.output);
+            stderr.write(编译.输出);
             return 1;
         }
 
@@ -129,12 +126,12 @@ int main(string[] 参数)
         foreach (轮; 0 .. 轮数 + 1)
         {
             auto 表 = StopWatch(AutoStart.yes);
-            const 运行 = execute([可执行], null, Config.none, size_t.max, 项目根);
+            const 运行 = 运行命令([可执行], 项目根);
             表.stop();
-            if (运行.status != 0)
+            if (运行.状态 != 0)
             {
                 stderr.writeln("运行基准失败：", 名称);
-                stderr.write(运行.output);
+                stderr.write(运行.输出);
                 return 1;
             }
             if (轮 > 0)

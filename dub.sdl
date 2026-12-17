@@ -3,60 +3,60 @@ description "雅言编译器"
 
 // LDC 把模块引用写成含中文的弱别名，MSVC 链接器按本地代码页解析会失配；
 // Windows 上让 LDC 用自己的 LLD 链接。DMD 不受影响。
+dflags "-link-internally" platform="windows-ldc"
+
+dependency "核心" path="源/核心"
 
 configuration "application" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言"
     targetPath "构建"
-    sourcePaths "源"
-    mainSourceFile "源/主程序.d"
+    sourcePaths "入口"
+    importPaths "."
+    mainSourceFile "入口/主程序.d"
 }
 
 configuration "unittest" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言测试"
     targetPath "构建/测试"
-    sourcePaths "测试" "源/基础" "源/前端" "源/语言" "源/后端/中间表示" "源/后端/降级" "源/后端/映像" "源/后端/格式" "源/后端/架构/x86_64" "源/后端/架构/aarch64"
-    importPaths "测试" "源"
+    sourcePaths "测试"
+    importPaths "."
     mainSourceFile "测试/主程序.d"
 }
 
 configuration "更新快照" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "更新快照"
     targetPath "构建/测试"
     sourcePaths "测试/工具"
+    importPaths "."
     mainSourceFile "测试/工具/更新快照.d"
 }
 
 configuration "基准" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言基准"
     targetPath "构建/基准"
     sourcePaths "基准"
+    importPaths "."
     mainSourceFile "基准/主程序.d"
 }
 
 configuration "打包" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言打包"
     targetPath "构建/工具"
-    sourcePaths "工具"
-    mainSourceFile "工具/打包.d"
-    excludedSourceFiles "工具/交叉构建.d"
+    sourcePaths "工具/打包"
+    importPaths "."
+    mainSourceFile "工具/打包/主程序.d"
 }
 
 configuration "交叉构建" {
-    dflags "-link-internally" platform="windows-ldc"
     targetType "executable"
     targetName "雅言交叉构建"
     targetPath "构建/工具"
-    sourcePaths "工具"
-    mainSourceFile "工具/交叉构建.d"
-    excludedSourceFiles "工具/打包.d"
+    sourcePaths "工具/交叉构建"
+    importPaths "."
+    mainSourceFile "工具/交叉构建/主程序.d"
 }

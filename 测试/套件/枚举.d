@@ -1,8 +1,8 @@
-module 套件.枚举;
+module 测试.套件.枚举;
 
 import std.path : buildPath;
 
-import 支持;
+import 测试.支持;
 
 void 测试枚举()
 {

@@ -1,6 +1,6 @@
-module 套件.自然句式;
+module 测试.套件.自然句式;
 
-import 支持;
+import 测试.支持;
 
 void 测试自然句式()
 {

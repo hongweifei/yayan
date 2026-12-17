@@ -1,4 +1,4 @@
-module 套件.裸机项目;
+module 测试.套件.裸机项目;
 
 import std.algorithm : canFind, splitter;
 import std.file : exists, isFile, mkdirRecurse, read;
@@ -6,8 +6,8 @@ import std.path : buildPath, dirName;
 import std.process : environment;
 import std.stdio : writeln;
 
-import 支持;
-import 格式校验 : ELF机器类型, 校验ELF;
+import 测试.支持;
+import 测试.格式校验 : ELF机器类型, 校验ELF;
 
 version (Windows)
     enum 测试可执行后缀 = ".exe";
