@@ -61,8 +61,10 @@ double 位模式双精度(ulong 位)
 
 alias 槽位号 = uint;
 alias 标号号 = uint;
+alias 函数索引 = uint;
 enum 槽位号 无槽位 = 槽位号.max;
 enum 标号号 无标号 = 标号号.max;
+enum 函数索引 无函数 = 函数索引.max;
 
 enum 槽位类别 : ubyte
 {

@@ -16,6 +16,7 @@ import 后端.接口.映像材料;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
 import 后端.中间表示.模块;
+import 后端.中间表示.标量类型;
 import 后端.架构.x86_64.编码器;
 import 后端.架构.x86_64.后端 : 生成x86_64映像;
 import 后端.格式.PE : 写出PE;

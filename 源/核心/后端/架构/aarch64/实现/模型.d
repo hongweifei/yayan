@@ -1,7 +1,7 @@
 module 后端.架构.aarch64.实现.模型;
 
 import 后端.接口.映像材料 : 修正类型, 目标种类;
-import 后端.中间表示.基础 : 槽位类别;
+import 后端.中间表示.基础 : 槽位类别, 函数索引, 无函数;
 import 后端.中间表示.模块 : 中间函数;
 import 后端.架构.aarch64.编码器 : 条件码;
 import 后端.公共.槽位布局 : 计算槽位布局;
@@ -45,7 +45,8 @@ struct 字面量待补
 struct 调用待补
 {
     ulong 指令偏移;
-    string 函数键;
+    函数索引 目标索引 = 无函数;
+    string 辅助名;
 }
 
 struct 标号待补
