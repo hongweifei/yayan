@@ -1,6 +1,7 @@
 module 驱动.项目命令;
 
 import std.algorithm.sorting : sort;
+import std.array : join;
 import std.file : SpanMode, dirEntries, exists, getcwd, isDir, isFile;
 import std.path : buildPath, extension, setExtension, stripExtension;
 import std.process : Config, spawnProcess, wait;
@@ -16,6 +17,7 @@ import 驱动.项目包规则 : 项目包规则;
 import 驱动.项目模型 : 项目配置;
 import 驱动.项目锁 : 写入锁文件;
 import 驱动.项目缓存 : 项目摘要, 缓存有效, 写缓存, 清理项目;
+import 驱动.裸机 : 裸机打包工具缺失, 包装裸机镜像, 运行裸机;
 import 驱动.项目模板 : 新建项目;
 import 前端.分析 : 分析源文件;
 import 前端.包边界 : 包归属;
@@ -98,7 +100,7 @@ private int 执行构建(项目配置 项目, string 入口, string 输出, stri
         模式 == 构建模式.发布 ? "发布" : "标准";
     auto 模块路径 = 项目自身模块路径(项目) ~ 搜索路径(入口);
     auto 摘要 = 项目摘要(项目, 入口, 输出, 模式名, 模块路径, 目标);
-    if (!强制 && 缓存有效(项目, 输出, 类别, 摘要))
+    if (!强制 && 缓存有效(项目, 输出, 类别, 摘要, 目标))
     {
         writeln("已是最新：" ~ 输出);
         return 0;
@@ -106,6 +108,20 @@ private int 执行构建(项目配置 项目, string 入口, string 输出, stri
 
     auto 状态 = 编译到(入口, 输出, 模块路径, 项目包搜索路径(项目), 项目.语言, 模式,
         项目包规则(项目), 项目.名称, 目标);
+    if (状态 == 0 && 目标 == "裸机")
+    {
+        auto 缺失 = 裸机打包工具缺失();
+        if (缺失.length > 0)
+            writeln("未找到" ~ 缺失.join("、") ~
+                "，已生成裸机 ELF，可稍后安装工具用于打包启动镜像。");
+        else
+        {
+            auto 镜像 = setExtension(输出, "iso");
+            状态 = 包装裸机镜像(输出, 镜像);
+            if (状态 == 0)
+                writeln("已生成裸机镜像：" ~ 镜像);
+        }
+    }
     if (状态 == 0)
         写缓存(项目, 类别, 摘要);
     return 状态;
@@ -150,22 +166,38 @@ int 命令运行(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, true, false, true);
     auto 目标 = 解析目标(选项.目标);
-    if (目标.裸机)
-    {
-        stderr.writeln("裸机目标只生成 ELF 镜像，请使用外部引导器或模拟器运行。");
-        return 1;
-    }
     if (目标.交叉)
     {
         stderr.writeln("目标“" ~ 目标.名 ~ "”是交叉编译目标，生成的可执行文件不能在本机运行。");
         return 1;
     }
     auto 项目 = 加载项目(选项.清单);
+    if (目标.裸机 && 选项.程序参数.length > 0)
+    {
+        stderr.writeln("裸机目标不接受程序参数。");
+        return 1;
+    }
     auto 输出 = 目标输出(项目.输出, 选项.目标);
     auto 状态 = 执行构建(项目, 项目.入口, 输出, "构建", 选项.强制, 选项.模式,
         选项.目标);
     if (状态 != 0)
         return 状态;
+    if (目标.裸机)
+    {
+        auto 缺失 = 裸机打包工具缺失();
+        if (缺失.length > 0)
+        {
+            stderr.writeln("无法运行裸机程序，缺少" ~ 缺失.join("、") ~ "。");
+            return 1;
+        }
+        auto 镜像 = setExtension(输出, "iso");
+        if (!exists(镜像) || !isFile(镜像))
+        {
+            stderr.writeln("找不到裸机镜像：" ~ 镜像);
+            return 1;
+        }
+        return 运行裸机(镜像);
+    }
     return 运行程序(项目, 输出, 选项.程序参数);
 }
 
@@ -173,11 +205,6 @@ int 命令测试(string[] 参数)
 {
     auto 选项 = 解析项目选项(参数, false, false, true);
     auto 目标 = 解析目标(选项.目标);
-    if (目标.裸机)
-    {
-        stderr.writeln("裸机目标只生成 ELF 镜像，请使用外部引导器或模拟器运行。");
-        return 1;
-    }
     if (目标.交叉)
     {
         stderr.writeln("目标“" ~ 目标.名 ~ "”是交叉编译目标，生成的可执行文件不能在本机运行。");
@@ -194,7 +221,24 @@ int 命令测试(string[] 参数)
         选项.目标);
     if (状态 != 0)
         return 状态;
-    状态 = 运行程序(项目, 输出, []);
+    if (目标.裸机)
+    {
+        auto 缺失 = 裸机打包工具缺失();
+        if (缺失.length > 0)
+        {
+            stderr.writeln("无法运行裸机程序，缺少" ~ 缺失.join("、") ~ "。");
+            return 1;
+        }
+        auto 镜像 = setExtension(输出, "iso");
+        if (!exists(镜像) || !isFile(镜像))
+        {
+            stderr.writeln("找不到裸机镜像：" ~ 镜像);
+            return 1;
+        }
+        状态 = 运行裸机(镜像);
+    }
+    else
+        状态 = 运行程序(项目, 输出, []);
     if (状态 == 0)
         writeln("测试通过。");
     return 状态;

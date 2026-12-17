@@ -358,9 +358,7 @@ private void 写ULEB(ref 字节缓冲 缓冲, ulong 值)
 
 private void 写入位移32(ref 字节缓冲 缓冲, ulong 下条指令地址, ulong 目标地址)
 {
-    if (下条指令地址 > cast(ulong)long.max || 目标地址 > cast(ulong)long.max)
-        throw new Exception("Mach-O 桩：位移地址超出范围。");
-    const long 差值 = cast(long)目标地址 - cast(long)下条指令地址;
+    const long 差值 = cast(long)(目标地址 - 下条指令地址);
     if (差值 < cast(long)int.min || 差值 > cast(long)int.max)
         throw new Exception("Mach-O 桩：相对位移超出范围。");
     缓冲.写u32(cast(uint)cast(int)差值);

@@ -229,7 +229,7 @@ void 回填修正字段(ref ubyte[] 字节, ulong 偏移, 修正类型 类型, u
     {
         if (位置地址 > ulong.max - 4)
             throw new Exception(上下文 ~ "：PC 相对字段地址溢出。");
-        const long 差值 = cast(long)目标地址 - cast(long)(位置地址 + 4);
+        const long 差值 = cast(long)(目标地址 - (位置地址 + 4));
         if (差值 < cast(long)int.min || 差值 > cast(long)int.max)
             throw new Exception(上下文 ~ "：PC 相对 32 位位移超出范围。");
         写u32到(字节, 偏移, cast(uint)cast(int)差值, 上下文);
@@ -248,10 +248,9 @@ void 回填修正字段(ref ubyte[] 字节, ulong 偏移, 修正类型 类型, u
         if ((ldr & 0x1Fu) != 寄存器 || ((ldr >> 5) & 0x1Fu) != 寄存器)
             throw new Exception(上下文 ~ "：AArch64 装载修正的 LDR 目的寄存器与基址必须等于 ADRP 目的寄存器。");
 
-        if (目标地址 > cast(ulong)long.max || 位置地址 > cast(ulong)long.max)
-            throw new Exception(上下文 ~ "：AArch64 装载修正地址超出范围。");
-        const long 页差 = cast(long)(目标地址 & ~0xFFFUL) -
-            cast(long)(位置地址 & ~0xFFFUL);
+        const ulong 目标页 = 目标地址 & ~0xFFFUL;
+        const ulong 位置页 = 位置地址 & ~0xFFFUL;
+        const long 页差 = cast(long)(目标页 - 位置页);
         const long 页数 = 页差 >> 12;
         if (页数 < -(1L << 20) || 页数 > (1L << 20) - 1)
             throw new Exception(上下文 ~ "：AArch64 ADRP 页位移超出范围。");

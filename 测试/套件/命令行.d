@@ -7,7 +7,34 @@ import std.path : buildPath;
 import std.string : strip;
 
 import 支持;
-import 格式校验 : ELF机器类型, PE机器类型, MachO常量, 校验ELF, 校验PE, 校验MachO;
+import 格式校验 : ELF检查结果, ELF机器类型, ELF权限, ELF程序头类型,
+    PE机器类型, MachO常量, 校验ELF, 校验PE, 校验MachO;
+
+private bool 动态槽均在可写段(const ref ELF检查结果 检查)
+{
+    if (检查.GLOB_DAT目标地址.length == 0)
+        return false;
+    foreach (槽; 检查.GLOB_DAT目标地址)
+    {
+        if ((槽 & 7) != 0)
+            return false;
+        bool 已找到可写段 = false;
+        foreach (段; 检查.程序头表)
+        {
+            if (段.类型 != ELF程序头类型.PT_LOAD ||
+                (段.权限 & ELF权限.可写) == 0 || 段.文件大小 < 8)
+                continue;
+            if (槽 >= 段.虚拟地址 && 槽 - 段.虚拟地址 <= 段.文件大小 - 8)
+            {
+                已找到可写段 = true;
+                break;
+            }
+        }
+        if (!已找到可写段)
+            return false;
+    }
+    return true;
+}
 
 void 测试命令行()
 {
@@ -598,6 +625,129 @@ void 测试命令行()
     断言(裸机码 == 0 && 裸机检查.通过() &&
          裸机检查.文件类型 == 2 && 裸机检查.机器类型 == ELF机器类型.x86_64,
          "命令行：裸机应生成合法 x86_64 ELF64");
+
+    const 外部源 = 写源("外部导入",
+        `输出字符由外部提供，接受字符（整数），返回整数，外部名是“putchar”。` ~ "\n" ~
+        `结果（整数）为以六十五求输出字符。` ~ "\n" ~
+        `输出结果。` ~ "\n");
+    const(ubyte)[] 编译外部目标(string 目标, string 文件名, out int 码)
+    {
+        const 输出 = buildPath(临时, 文件名);
+        const 编译 = 执行([雅言, "编译", 外部源, "--目标", 目标, "-o", 输出]);
+        码 = 编译.码;
+        const(ubyte)[] 空;
+        return 输出.exists ? cast(const(ubyte)[]) read(输出) : 空;
+    }
+
+    int 动态Linux码;
+    const 动态Linux = 编译外部目标("linux-x86_64", "动态导入Linux", 动态Linux码);
+    auto 动态Linux检查 = 校验ELF(动态Linux);
+    断言(动态Linux码 == 0 && 动态Linux检查.通过() &&
+         动态Linux检查.是动态 && 动态Linux检查.存在PT_INTERP &&
+         动态Linux检查.存在PT_DYNAMIC &&
+         动态Linux检查.动态链接器.canFind("ld-linux-x86-64") &&
+         动态Linux检查.动态库.canFind("libc.so.6") &&
+         动态Linux检查.动态导入符号.canFind("putchar") &&
+         动态槽均在可写段(动态Linux检查) &&
+         动态Linux检查.重定位数量 >= 1 && 动态Linux检查.重定位类型 == 6,
+         "命令行：linux-x86_64 外部函数应生成动态 ELF 与 GLOB_DAT 重定位");
+
+    int 动态LinuxArm码;
+    const 动态LinuxArm = 编译外部目标("linux-aarch64", "动态导入LinuxArm64",
+        动态LinuxArm码);
+    auto 动态LinuxArm检查 = 校验ELF(动态LinuxArm);
+    断言(动态LinuxArm码 == 0 && 动态LinuxArm检查.通过() &&
+         动态LinuxArm检查.是动态 && 动态LinuxArm检查.存在PT_INTERP &&
+         动态LinuxArm检查.存在PT_DYNAMIC &&
+         动态LinuxArm检查.动态链接器.canFind("ld-linux-aarch64") &&
+         动态LinuxArm检查.动态库.canFind("libc.so.6") &&
+         动态LinuxArm检查.动态导入符号.canFind("putchar") &&
+         动态槽均在可写段(动态LinuxArm检查) &&
+         动态LinuxArm检查.重定位数量 >= 1 && 动态LinuxArm检查.重定位类型 == 1025,
+         "命令行：linux-aarch64 外部函数应生成动态 ELF 与 GLOB_DAT 重定位");
+
+    int 动态Windows码;
+    const 动态Windows = 编译外部目标("windows-x86_64", "动态导入Windows.exe", 动态Windows码);
+    auto 动态Windows检查 = 校验PE(动态Windows);
+    bool 动态Windows有Ucrt = false;
+    bool 动态Windows有Putchar = false;
+    foreach (dll; 动态Windows检查.导入表)
+    {
+        if (dll.名称 == "ucrtbase.dll")
+        {
+            动态Windows有Ucrt = true;
+            foreach (函数名; dll.函数名)
+                if (函数名 == "putchar")
+                    动态Windows有Putchar = true;
+        }
+    }
+    断言(动态Windows码 == 0 && 动态Windows检查.通过() &&
+         动态Windows检查.机器类型 == PE机器类型.x86_64 &&
+         动态Windows有Ucrt && 动态Windows有Putchar,
+         "命令行：windows-x86_64 外部函数应默认导入 ucrtbase.dll!putchar");
+
+    int 动态WindowsArm码;
+    const 动态WindowsArm = 编译外部目标("windows-aarch64",
+        "动态导入WindowsArm64.exe", 动态WindowsArm码);
+    auto 动态WindowsArm检查 = 校验PE(动态WindowsArm);
+    bool 动态WindowsArm有Ucrt = false;
+    bool 动态WindowsArm有Putchar = false;
+    foreach (dll; 动态WindowsArm检查.导入表)
+    {
+        if (dll.名称 == "ucrtbase.dll")
+        {
+            动态WindowsArm有Ucrt = true;
+            foreach (函数名; dll.函数名)
+                if (函数名 == "putchar")
+                    动态WindowsArm有Putchar = true;
+        }
+    }
+    断言(动态WindowsArm码 == 0 && 动态WindowsArm检查.通过() &&
+         动态WindowsArm检查.机器类型 == PE机器类型.arm64 &&
+         动态WindowsArm有Ucrt && 动态WindowsArm有Putchar,
+         "命令行：windows-aarch64 外部函数应默认导入 ucrtbase.dll!putchar");
+
+    int 动态Mac码;
+    const 动态Mac = 编译外部目标("macos-x86_64", "动态导入MacX64", 动态Mac码);
+    auto 动态Mac检查 = 校验MachO(动态Mac);
+    bool 动态Mac有桩 = false;
+    bool 动态Mac有槽 = false;
+    foreach (段; 动态Mac检查.段表)
+        foreach (节; 段.节表)
+        {
+            if (节.节名 == "__stubs")
+                动态Mac有桩 = true;
+            if (节.节名 == "__got")
+                动态Mac有槽 = true;
+        }
+    断言(动态Mac码 == 0 && 动态Mac检查.通过() &&
+         动态Mac检查.CPU类型 == MachO常量.CPU_X86_64 &&
+         动态Mac有桩 && 动态Mac有槽 &&
+         canFind(cast(const(char)[]) 动态Mac, "/usr/lib/libSystem.B.dylib") &&
+         canFind(cast(const(char)[]) 动态Mac, "putchar"),
+         "命令行：macos-x86_64 外部函数应生成 libSystem 导入 Mach-O");
+
+    int 动态MacArm码;
+    const 动态MacArm = 编译外部目标("macos-arm64", "动态导入MacArm64", 动态MacArm码);
+    auto 动态MacArm检查 = 校验MachO(动态MacArm, true);
+    bool 动态MacArm有桩 = false;
+    bool 动态MacArm有槽 = false;
+    foreach (段; 动态MacArm检查.段表)
+        foreach (节; 段.节表)
+        {
+            if (节.节名 == "__stubs")
+                动态MacArm有桩 = true;
+            if (节.节名 == "__got")
+                动态MacArm有槽 = true;
+        }
+    断言(动态MacArm码 == 0 && 动态MacArm检查.通过() &&
+         动态MacArm检查.CPU类型 == MachO常量.CPU_ARM64 &&
+         动态MacArm检查.存在代码签名 && 动态MacArm检查.签名哈希匹配 &&
+         动态MacArm有桩 && 动态MacArm有槽 &&
+         canFind(cast(const(char)[]) 动态MacArm, "/usr/lib/libSystem.B.dylib") &&
+         canFind(cast(const(char)[]) 动态MacArm, "putchar"),
+         "命令行：macos-arm64 外部函数应生成带签名的 libSystem 导入 Mach-O");
+
     const 交叉构建 = 执行DUB(["dub", "build", "--config=交叉构建"], 项目根);
     断言(交叉构建.码 == 0, "命令行：交叉构建配置应能编译：" ~ 交叉构建.输出);
 }

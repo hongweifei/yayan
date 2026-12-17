@@ -6,12 +6,14 @@ import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : SpanMode, dirEntries, exists, isDir, isFile, mkdirRecurse, read, readText,
     rmdirRecurse, write;
-import std.path : absolutePath, buildNormalizedPath, buildPath, dirSeparator, extension;
+import std.path : absolutePath, buildNormalizedPath, buildPath, dirSeparator, extension,
+    setExtension;
 import std.string : strip;
 
 import 驱动.命令行 : 版本号;
 import 驱动.目标 : 解析目标;
 import 驱动.运行库路径 : 定位平台目录, 定位运行库根;
+import 驱动.裸机 : 裸机打包工具可用, 裸机镜像配置文本;
 import 驱动.项目模型 : 项目配置;
 
 private void 加入文本(ref SHA256 哈希, string 文本)
@@ -76,6 +78,8 @@ string 项目摘要(项目配置 项目, string 入口, string 输出, string �
     加入文本(哈希, 版本号);
     加入文本(哈希, 构建模式);
     加入文本(哈希, 目标);
+    if (目标 == "裸机")
+        加入文本(哈希, 裸机镜像配置文本());
     加入文本(哈希, 项目.清单);
     try
         加入文本(哈希, readText(项目.清单));
@@ -148,10 +152,14 @@ private string 缓存文件(项目配置 项目, string 类别)
     return buildPath(项目.构建目录, "." ~ 类别 ~ "摘要");
 }
 
-bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要)
+bool 缓存有效(项目配置 项目, string 输出, string 类别, string 摘要,
+    string 目标 = "宿主")
 {
     auto 文件 = 缓存文件(项目, 类别);
     if (!exists(输出) || !exists(文件))
+        return false;
+    if (目标 == "裸机" && 裸机打包工具可用() &&
+        !exists(setExtension(输出, "iso")))
         return false;
     try
         return strip(readText(文件)) == 摘要;

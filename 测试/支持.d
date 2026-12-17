@@ -3,10 +3,11 @@ module 支持;
 import core.sync.mutex : Mutex;
 import std.algorithm : canFind;
 import std.array : join, split;
-import std.file : SpanMode, copy, dirEntries, exists, getcwd, mkdirRecurse, rmdirRecurse, write;
+import std.conv : to;
+import std.file : SpanMode, copy, dirEntries, exists, getcwd, mkdirRecurse, readText, remove, rmdirRecurse, write;
 import std.path : buildPath, dirName;
-import std.process : Config, environment, execute;
-import std.stdio : writeln;
+import std.process : Config, environment, execute, pipe, spawnProcess, wait;
+import std.stdio : File, writeln;
 import std.string : replace, splitLines;
 
 version (Windows)
@@ -34,6 +35,7 @@ struct 结果
 __gshared int 通过;
 __gshared int 失败;
 private __gshared Mutex 计数锁;
+private __gshared uint 输入文件序号;
 
 shared static this()
 {
@@ -134,6 +136,62 @@ string 文本(结果 值)
     const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
     const 结果值 = execute(参数, 环境, Config.none, size_t.max, 工作目录);
     return 结果(结果值.status, 结果值.output, false, "", "");
+}
+
+private string 临时输入输出路径(string 后缀)
+{
+    uint 序号;
+    synchronized (计数锁)
+    {
+        ++输入文件序号;
+        序号 = 输入文件序号;
+    }
+    return buildPath(临时, "输入输出_" ~ to!string(序号) ~ 后缀);
+}
+
+/// 通过真实管道一次写入全部标准输入，再等待子进程并读取标准输出与标准错误。
+结果 执行带输入(string[] 参数, string 输入, string 目录 = "")
+{
+    const 工作目录 = 目录.length > 0 ? 目录 : 项目根;
+    const 输出路径 = 临时输入输出路径("_输出.txt");
+    const 错误路径 = 临时输入输出路径("_错误.txt");
+    int 状态;
+    try
+    {
+        auto 输入管道 = pipe();
+        auto 输出文件 = File(输出路径, "w");
+        auto 错误文件 = File(错误路径, "w");
+        auto 进程 = spawnProcess(参数, 输入管道.readEnd, 输出文件, 错误文件,
+            null, Config.none, 工作目录);
+        输入管道.writeEnd.rawWrite(输入);
+        输入管道.writeEnd.flush();
+        输入管道.writeEnd.close();
+        状态 = wait(进程);
+        输出文件.close();
+        错误文件.close();
+    }
+    catch (Exception e)
+    {
+        return 结果(1, e.msg, false, "", 参数.length > 0 ? 参数[0] : "");
+    }
+    string 标准输出;
+    string 标准错误;
+    if (exists(输出路径))
+        标准输出 = readText(输出路径);
+    if (exists(错误路径))
+        标准错误 = readText(错误路径);
+    try
+    {
+        if (exists(输出路径))
+            remove(输出路径);
+        if (exists(错误路径))
+            remove(错误路径);
+    }
+    catch (Exception)
+    {
+    }
+    return 结果(状态, 标准输出 ~ 标准错误, false, "",
+        参数.length > 0 ? 参数[0] : "");
 }
 
 void 复制目录(string 源, string 目标)
