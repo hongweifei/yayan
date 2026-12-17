@@ -44,6 +44,21 @@ mixin template 函数发射部分()
         内部标号计数++;
         return 标号;
     }
+    /// 只有可能触发运行库诊断或进入其他函数的调用才需要更新当前源位置。
+    bool 需要位置调用(操作码 操作)
+    {
+        switch (操作)
+        {
+            case 操作码.调用原始:
+            case 操作码.调用值:
+            case 操作码.调用外部:
+            case 操作码.系统调用:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     void 发射位置调用(const ref 指令 条)
     {
         if (!当前发射诊断 || 设置位置索引 == uint.max)
@@ -299,11 +314,13 @@ mixin template 函数发射部分()
                 if (条.目标标号 == 无标号)
                     throw new Exception("x86_64 后端：标号指令缺少目标标号。");
                 编.定义标号(条.目标标号);
-                发射位置调用(条);
+                有上次位置 = false;
                 continue;
             }
-            发射位置调用(条);
-            if (i < 当前尾调用集.length && 当前尾调用集[i])
+            const bool 是尾调用 = i < 当前尾调用集.length && 当前尾调用集[i];
+            if (需要位置调用(条.操作) || 是尾调用)
+                发射位置调用(条);
+            if (是尾调用)
             {
                 发射自尾跳转(条, 函数);
                 continue;
