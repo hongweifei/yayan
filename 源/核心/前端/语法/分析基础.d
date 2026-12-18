@@ -9,7 +9,7 @@ import std.string : split;
 import 公共.诊断 : 编译错误, 语法错误;
 import 前端.词法.词法单元 : 词, 词类;
 import 前端.词法.扫描器 : 词法器;
-import 前端.语言.配置 : 语言配置;
+import 前端.语言.配置 : 语言配置, 语法风格;
 import 前端.语言.目录 : 取语言配置;
 import 前端.编译状态 : 编译上下文;
 import 前端.语义.符号表 : 符号表, 符号种类;
