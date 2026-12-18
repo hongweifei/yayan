@@ -4,7 +4,7 @@ import std.algorithm.searching : canFind;
 import std.conv : to;
 
 import 语言.语法树;
-import 语言.内置 : 是内置常量;
+import 语言.内置 : 是内置常量, 查找简单内置, 内置发射方式;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
@@ -73,8 +73,12 @@ mixin template 值函数语句()
     /// 判断右值是否为无副作用的内置文本转换调用。
     private bool 是文本转换右值(ref const 节点 节点值)
     {
-        if (节点值.类 != 节点类.调用 || 节点值.名 != "文本" ||
-            节点值.子.length != 1 || 节点值.函数键.length > 0)
+        if (节点值.类 != 节点类.调用 || 节点值.子.length != 1 ||
+            节点值.函数键.length > 0)
+            return false;
+        const auto 元 = 查找简单内置(节点值.名);
+        if (元 is null || 元.发射 != 内置发射方式.一元原语 ||
+            元.原语键 != "运行库·文本")
             return false;
         switch (节点值.子[0].类)
         {

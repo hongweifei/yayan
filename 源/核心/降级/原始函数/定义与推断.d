@@ -1,7 +1,7 @@
 module 降级.原始函数.定义与推断;
 
 import 语言.语法树;
-import 语言.内置 : 是内置常量;
+import 语言.内置 : 是内置常量, 查找简单内置;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
@@ -205,59 +205,23 @@ mixin template 原始函数定义与推断()
 
     private string 内置返回类型(string 名)
     {
+        if (auto 元 = 查找简单内置(名))
+            return 元.结果类型;
         switch (名)
         {
-            case "长度": return 数值类型;
-            case "文本": return 文本类型;
-            case "数值": return 数值类型;
-            case "整数": return 整数类型;
-            case "长整数": return 长整数类型;
-            case "地址": return 地址类型;
-            case "字节": return 字节类型;
-            case "类型": return 文本类型;
-            case "项": return 任意类型;
-            case "取字段": return 任意类型;
+            case "长度":
+            case "枚举序": return 数值类型;
+            case "枚举名": return 文本类型;
+            case "项":
+            case "取字段":
             case "取映射": return 任意类型;
             case "映射含键": return 真伪类型;
-            case "映射长度": return 数值类型;
             case "映射键":
             case "映射值": return 表类型;
-            case "枚举名": return 文本类型;
-            case "枚举序": return 数值类型;
-            case "开方":
-            case "绝对值":
-            case "向下取整":
-            case "向上取整":
-            case "四舍五入":
-            case "正弦":
-            case "余弦":
-            case "正切":
-            case "最大值":
-            case "最小值":
-            case "随机数":
-            case "命令行参数个数":
-            case "读内存数值": return 数值类型;
-            case "输入": return 文本类型;
-            case "命令行参数": return 表类型;
-            case "文本地址": return 地址类型;
-            case "读内存字节":
-            case "读端口字节": return 字节类型;
-            case "读内存半字":
-            case "读内存双字":
-            case "读端口双字": return 整数类型;
-            case "读内存长字": return 长整数类型;
             case "置项":
             case "置字段":
             case "置映射":
             case "断言":
-            case "写内存字节":
-            case "写内存半字":
-            case "写内存双字":
-            case "写内存长字":
-            case "写内存数值":
-            case "写端口字节":
-            case "写端口双字":
-            case "内存屏障":
             case "细化校验": return 空类型;
             default: return 任意类型;
         }

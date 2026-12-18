@@ -1,7 +1,7 @@
 module 降级.原始函数;
 
 import 语言.语法树;
-import 语言.内置 : 是内置常量;
+import 语言.内置 : 是内置常量, 查找简单内置;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;

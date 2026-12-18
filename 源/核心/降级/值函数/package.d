@@ -4,7 +4,7 @@ import std.algorithm.searching : canFind;
 import std.conv : to;
 
 import 语言.语法树;
-import 语言.内置 : 是内置常量;
+import 语言.内置 : 是内置常量, 查找简单内置, 内置发射方式;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
