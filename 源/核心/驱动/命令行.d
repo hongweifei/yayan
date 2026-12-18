@@ -3,8 +3,9 @@ module 驱动.命令行;
 import std.stdio;
 
 import 公共.版本 : 版本号;
-import 驱动.构建模式 : 构建模式;
+import 公共.构建模式 : 构建模式;
 import 公共.目标模型 : 解析目标;
+import 后端.接口.编译后端 : 后端标识, 解析后端标识;
 
 /// 命令的英文写法与中文规范名。命令行两种写法都接受。
 immutable string[string] 命令别名 = [
@@ -51,10 +52,10 @@ void 打印帮助()
     writeln("雅言编译器 " ~ 版本号);
     writeln("");
     writeln("用法：");
-    writeln("  雅言 编译 源文件（可选：-o 输出文件；--语言 中文|英文|日文；--目标 宿主|裸机；--调试；--发布）");
-    writeln("  雅言 构建（可选：--清单 项目.json；--目标 宿主|裸机；--强制；--调试；--发布）");
-    writeln("  雅言 运行（可选：--清单 项目.json；--目标 宿主|裸机；--强制；--调试；--发布；-- 程序参数）");
-    writeln("  雅言 测试（可选：--清单 项目.json；--目标 宿主|裸机；--强制；--调试；--发布）");
+    writeln("  雅言 编译 源文件（可选：-o 输出文件；--语言 中文|英文|日文；--目标 宿主|裸机；--后端 原生|LLVM；--调试；--发布）");
+    writeln("  雅言 构建（可选：--清单 项目.json；--目标 宿主|裸机；--后端 原生|LLVM；--强制；--调试；--发布）");
+    writeln("  雅言 运行（可选：--清单 项目.json；--目标 宿主|裸机；--后端 原生|LLVM；--强制；--调试；--发布；-- 程序参数）");
+    writeln("  雅言 测试（可选：--清单 项目.json；--目标 宿主|裸机；--后端 原生|LLVM；--强制；--调试；--发布）");
     writeln("  雅言 清理（可选：--清单 项目.json）");
     writeln("  雅言 锁定（可选：--清单 项目.json）");
     writeln("  雅言 新建 项目名称");
@@ -81,10 +82,11 @@ void 打印帮助()
     writeln("  “转译”默认输出用户程序未链接的中间表示文本，默认扩展名为 .ir；");
     writeln("  加“--最终”按完整流水线输出已合并、链接、校验与优化的最终中间表示。");
     writeln("  “语法树”输出归一后的语法树 JSON。");
+    writeln("  “--后端 原生|LLVM”选择编译后端，英文写法为“--backend”；原生后端当前可用，LLVM 后端接口已就绪但尚未接入。");
     writeln("  “--调试”保留调试构建语义；“--发布”关闭断言；默认构建保留断言。");
     writeln("  源码语言可用“--语言”指定：中文、英文、日文。");
     writeln("  源文件首行也可写“#语言 中文”等指令覆盖默认语言。");
-    writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug、--final。");
+    writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug、--final、--backend native。");
     writeln("  交叉编译目标写“--目标 系统-架构”：linux-x86_64、linux-aarch64、macos-x86_64、macos-arm64、windows-x86_64、windows-aarch64。");
 }
 
@@ -94,12 +96,14 @@ struct 选项
     string 输出;
     string 语言 = "中文";
     string 目标 = "宿主";
+    后端标识 后端 = 后端标识.原生;
     bool JSON;
     构建模式 模式;
     bool 最终;
 }
 
-选项 解析选项(string[] 参数, bool 允许JSON = false, bool 允许最终 = false)
+选项 解析选项(string[] 参数, bool 允许JSON = false, bool 允许最终 = false,
+    bool 允许后端 = false)
 {
     选项 o;
     for (size_t i = 0; i < 参数.length; ++i)
@@ -127,6 +131,14 @@ struct 选项
             else if (值 == "bare")
                 值 = "裸机";
             o.目标 = 解析目标(值).名;
+        }
+        else if (a == "--后端" || a == "--backend")
+        {
+            if (!允许后端)
+                throw new Exception("“--后端”只用于编译命令。");
+            if (i + 1 >= 参数.length)
+                throw new Exception("“--后端”之后应写后端名称。");
+            o.后端 = 解析后端标识(参数[++i]);
         }
         else if (a == "--调试" || a == "--发布" || a == "--debug" || a == "--release")
         {

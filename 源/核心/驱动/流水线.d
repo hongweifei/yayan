@@ -8,31 +8,29 @@ import 公共.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失�
 import 前端.分析;
 import 前端.编译状态 : 包规则;
 import 前端.语法.语法树JSON : 转JSON;
-import 驱动.构建模式 : 构建模式;
+import 公共.构建模式 : 构建模式;
 import 驱动.命令行;
 import 公共.目标模型 : 解析目标;
 public import 驱动.查找路径 : 搜索路径;
-import 驱动.原生编译 : 编译原生;
-import 驱动.原生流水线 : 降级用户程序, 构建最终模块;
+import 驱动.编译编排 : 编译任务, 编译到;
+import 驱动.编译流水线 : 降级用户程序, 构建最终模块;
 import 后端.中间表示.模块 : 中间模块;
 import 后端.中间表示.转储 : 转储模块;
 
-int 编译到(string 源文件, string 输出, string[] 模块路径,
-    string[][string] 包搜索路径 = null, string 语言 = "中文",
-    构建模式 模式 = 构建模式.标准, 包规则[string] 包规则表 = null,
-    string 根包名 = "", string 目标名 = "宿主")
-{
-    return 编译原生(源文件, 输出, 模块路径, 包搜索路径, 语言, 模式,
-        包规则表, 根包名, 目标名);
-}
-
 int 命令编译(string[] 参数)
 {
-    auto o = 解析选项(参数);
+    auto o = 解析选项(参数, false, false, true);
     auto 目标 = 解析目标(o.目标);
     auto 输出 = o.输出.length > 0 ? o.输出 : stripExtension(o.源文件) ~ 目标.后缀;
-    return 编译到(o.源文件, 输出, 搜索路径(o.源文件), null, o.语言, o.模式,
-        null, "", 目标.名);
+    编译任务 任务;
+    任务.源文件 = o.源文件;
+    任务.输出 = 输出;
+    任务.模块路径 = 搜索路径(o.源文件);
+    任务.语言 = o.语言;
+    任务.模式 = o.模式;
+    任务.目标名 = 目标.名;
+    任务.后端 = o.后端;
+    return 编译到(任务);
 }
 
 private void 写出中间表示(string 输出, string 文本)
@@ -52,7 +50,7 @@ private void 写出中间表示(string 输出, string 文本)
 
 int 命令转译(string[] 参数)
 {
-    auto o = 解析选项(参数, false, true);
+    auto o = 解析选项(参数, false, true, false);
     if (!exists(o.源文件))
     {
         stderr.writeln("找不到源文件：" ~ o.源文件);
@@ -97,7 +95,7 @@ int 命令转译(string[] 参数)
 
 int 命令检查(string[] 参数)
 {
-    auto o = 解析选项(参数, true);
+    auto o = 解析选项(参数, true, false, false);
     if (!exists(o.源文件))
     {
         auto 说明 = "找不到源文件：" ~ o.源文件;
@@ -147,7 +145,7 @@ int 命令检查(string[] 参数)
 
 int 命令语法树(string[] 参数)
 {
-    auto o = 解析选项(参数);
+    auto o = 解析选项(参数, false, false, false);
     if (!exists(o.源文件))
     {
         stderr.writeln("找不到源文件：" ~ o.源文件);

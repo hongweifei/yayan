@@ -1,7 +1,7 @@
 module 测试.套件.命令行;
 
 import std.algorithm : all, canFind;
-import std.file : copy, exists, mkdirRecurse, read, readText;
+import std.file : copy, exists, mkdirRecurse, read, readText, remove;
 import std.json : parseJSON;
 import std.path : buildPath;
 import std.string : strip;
@@ -46,6 +46,74 @@ void 测试命令行()
     断言(帮助输出.码 == 0 &&
          ["编译", "构建", "运行", "测试", "清理", "锁定", "新建", "检查", "转译", "语法树"].all!(命令 => 帮助文本.canFind(命令)),
          "命令行：帮助应列出主要命令");
+    断言(帮助文本.canFind("--后端 原生|LLVM") && 帮助文本.canFind("--backend") &&
+        帮助文本.canFind("尚未接入"),
+        "命令行：帮助应说明后端选项、英文别名与 LLVM 未接入状态");
+
+    const 后端源 = 写源("后端选择", `输出“后端选择可用”。` ~ "\n");
+    foreach (名; ["native", "原生"])
+    {
+        const 输出 = buildPath(临时, "后端_" ~ 名 ~ 后缀);
+        const 编译 = 执行([雅言, "编译", 后端源, "-o", 输出, "--后端", 名]);
+        const 运行 = 输出.exists ? 运行程序(输出) : 结果.init;
+        断言(编译.码 == 0 && 运行.码 == 0 && 文本(运行) == "后端选择可用",
+            "命令行：--后端 " ~ 名 ~ " 应使用原生后端编译并运行");
+        if (输出.exists)
+            remove(输出);
+    }
+    foreach (名; ["LLVM", "llvm"])
+    {
+        const 输出 = buildPath(临时, "后端LLVM_" ~ 名 ~ 后缀);
+        const 编译 = 执行([雅言, "编译", 后端源, "-o", 输出, "--后端", 名]);
+        断言(编译.码 != 0 && !输出.exists &&
+            编译.输出.canFind("LLVM") && 编译.输出.canFind("尚未接入") &&
+            编译.输出.canFind("可用后端") && 编译.输出.canFind("原生"),
+            "命令行：--后端 " ~ 名 ~ " 应明确报告 LLVM 尚未接入且不生成输出");
+        if (输出.exists)
+            remove(输出);
+    }
+    {
+        const 输出 = buildPath(临时, "后端英文别名" ~ 后缀);
+        const 编译 = 执行([雅言, "编译", 后端源, "-o", 输出, "--backend", "native"]);
+        const 运行 = 输出.exists ? 运行程序(输出) : 结果.init;
+        断言(编译.码 == 0 && 运行.码 == 0 && 文本(运行) == "后端选择可用",
+            "命令行：--backend 英文写法应选择原生后端");
+        if (输出.exists)
+            remove(输出);
+    }
+    {
+        const 输出 = buildPath(临时, "后端非法" ~ 后缀);
+        const 编译 = 执行([雅言, "编译", 后端源, "-o", 输出, "--后端", "火星"]);
+        断言(编译.码 != 0 && !输出.exists &&
+            编译.输出.canFind("未知的编译后端") && 编译.输出.canFind("可用后端"),
+            "命令行：未知后端名称应明确报错且不生成输出");
+        if (输出.exists)
+            remove(输出);
+    }
+    {
+        const 输出 = buildPath(临时, "后端组合.elf");
+        const 编译 = 执行([雅言, "编译", 后端源, "-o", 输出, "--后端", "原生",
+            "--目标", "linux-x86_64", "--发布"]);
+        const(ubyte)[] 字节;
+        if (输出.exists)
+            字节 = cast(const(ubyte)[]) read(输出);
+        断言(编译.码 == 0 && 输出.exists && 校验ELF(字节).通过(),
+            "命令行：--后端 应与目标与发布模式组合使用");
+        if (输出.exists)
+            remove(输出);
+    }
+    {
+        const 转译输出 = buildPath(临时, "后端转译拒绝.ir");
+        const 转译 = 执行([雅言, "转译", 后端源, "-o", 转译输出, "--后端", "原生"]);
+        const 检查 = 执行([雅言, "检查", 后端源, "--后端", "原生"]);
+        const 语法树 = 执行([雅言, "语法树", 后端源, "--后端", "原生"]);
+        断言(转译.码 != 0 && 转译.输出.canFind("只用于编译") && !转译输出.exists &&
+            检查.码 != 0 && 检查.输出.canFind("只用于编译") &&
+            语法树.码 != 0 && 语法树.输出.canFind("只用于编译"),
+            "命令行：无后端意义的命令应拒绝 --后端");
+        if (转译输出.exists)
+            remove(转译输出);
+    }
 
     auto 检查输出 = 执行([雅言, "检查", buildPath(项目根, "示例", "你好.雅")]);
     断言(检查输出.码 == 0 && 检查输出.输出.canFind("检查通过"), "命令行：检查应完成类型检查");

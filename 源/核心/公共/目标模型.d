@@ -105,7 +105,18 @@ string 可用目标文本()
     return 名.join("、");
 }
 
-/// 把目标系统名映射为映像材料系统枚举。
+/// 把目标架构名映射为架构枚举。
+架构类型 映射架构(string 架构)
+{
+    switch (架构)
+    {
+        case "x86_64": return 架构类型.x86_64;
+        case "aarch64": return 架构类型.aarch64;
+        default: throw new Exception("编译目标：未知目标架构“" ~ 架构 ~ "”。");
+    }
+}
+
+/// 把目标系统名映射为系统枚举。
 系统类型 映射系统(string 系统)
 {
     switch (系统)
@@ -114,11 +125,11 @@ string 可用目标文本()
         case "linux": return 系统类型.linux;
         case "macos": return 系统类型.macos;
         case "baremetal": return 系统类型.baremetal;
-        default: throw new Exception("原生编译：未知目标系统“" ~ 系统 ~ "”。");
+        default: throw new Exception("编译目标：未知目标系统“" ~ 系统 ~ "”。");
     }
 }
 
-/// 把目标格式名映射为映像材料格式枚举。
+/// 把目标格式名映射为格式枚举。
 格式类型 映射格式(string 格式)
 {
     switch (格式)
@@ -126,7 +137,7 @@ string 可用目标文本()
         case "PE32+": return 格式类型.PE32Plus;
         case "ELF64": return 格式类型.ELF64;
         case "Mach-O 64": return 格式类型.MachO64;
-        default: throw new Exception("原生编译：未知可执行文件格式“" ~ 格式 ~ "”。");
+        default: throw new Exception("编译目标：未知可执行文件格式“" ~ 格式 ~ "”。");
     }
 }
 

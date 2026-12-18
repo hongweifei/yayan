@@ -12,6 +12,7 @@ import std.string : strip;
 import 公共.JSON读取 : 取JSON对象, 取JSON字符串, 取JSON字符串数组;
 import 驱动.版本 : 校验版本约束, 解析版本号, 版本号;
 import 驱动.项目模型 : 依赖声明;
+import 后端.接口.编译后端 : 后端标识, 解析后端标识;
 
 /// 清单键的英文写法与中文规范名。两种写法都接受，同一清单里不能重复。
 immutable string[string] 清单别名 = [
@@ -19,6 +20,7 @@ immutable string[string] 清单别名 = [
     "name": "名称",
     "version": "版本",
     "language": "语言",
+    "backend": "后端",
     "entry": "入口",
     "output": "输出",
     "modules": "模块",
@@ -35,6 +37,7 @@ struct 清单数据
     string 名称;
     string 版本;
     string 语言 = "中文";
+    后端标识 后端 = 后端标识.原生;
     string 入口;
     string 输出;
     string 测试入口;
@@ -194,6 +197,14 @@ private 依赖声明[] 读取依赖声明(JSONValue[string] 根对象)
             throw new Exception("项目清单：“版本”应为“主.次.修订”形式。");
     }
     数据.语言 = 取JSON字符串(项对象, "语言", "中文", false, "项目清单：", "项目清单");
+    if ("后端" in 项对象)
+    {
+        auto 后端文本 = 取JSON字符串(项对象, "后端", "", true, "项目清单：", "项目清单");
+        try
+            数据.后端 = 解析后端标识(后端文本);
+        catch (Exception e)
+            throw new Exception("项目清单：" ~ e.msg);
+    }
     数据.入口 = 取JSON字符串(项对象, "入口", "", 需要入口, "项目清单：", "项目清单");
     if (需要入口)
     {

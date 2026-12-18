@@ -1,14 +1,17 @@
 module 驱动.项目.选项;
 
 import 公共.目标模型 : 解析目标;
-import 驱动.构建模式 : 构建模式;
+import 公共.构建模式 : 构建模式;
 import 驱动.项目.依赖解析 : 读项目, 找项目清单;
 import 驱动.项目模型 : 项目配置;
+import 后端.接口.编译后端 : 后端标识, 解析后端标识;
 
 struct 项目选项
 {
     string 清单;
     string 目标 = "宿主";
+    后端标识 后端 = 后端标识.原生;
+    bool 已指定后端;
     bool 强制;
     bool JSON;
     string[] 程序参数;
@@ -40,6 +43,15 @@ struct 项目选项
             else if (值 == "bare")
                 值 = "裸机";
             选项.目标 = 解析目标(值).名;
+        }
+        else if (项 == "--后端" || 项 == "--backend")
+        {
+            if (!允许目标)
+                throw new Exception("“--后端”只用于构建、运行与测试。");
+            if (i + 1 >= 参数.length)
+                throw new Exception("“--后端”之后应写后端名称。");
+            选项.后端 = 解析后端标识(参数[++i]);
+            选项.已指定后端 = true;
         }
         else if (项 == "--强制" || 项 == "--force")
             选项.强制 = true;
