@@ -231,7 +231,12 @@ mixin template 调用实现()
     {
         if (槽 >= 当前布局.槽位偏移.length)
             throw new Exception("AArch64 后端：槽位编号越界。");
-        const ulong 偏移 = 当前布局.槽位偏移[cast(size_t)槽];
+        if (当前寄存器分配.已分配(槽))
+        {
+            发射(通用移动至双精度(浮点目标, 槽物理寄存器(槽)));
+            return;
+        }
+        const ulong 偏移 = 槽栈偏移(槽);
         if (偏移 <= 32760)
             发射(加载双精度(浮点目标, 29, cast(long)偏移));
         else

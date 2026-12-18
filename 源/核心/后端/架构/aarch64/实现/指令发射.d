@@ -24,9 +24,7 @@ mixin template 指令发射实现()
             break;
         case 操作码.取槽地址:
         {
-            if (条.源槽位 >= 当前布局.槽位偏移.length)
-                throw new Exception("AArch64 后端：取槽地址的槽位越界。");
-            帧内地址(9, 当前布局.槽位偏移[cast(size_t)条.源槽位]);
+            帧内地址(9, 槽栈偏移(条.源槽位));
             存储槽字(条.结果槽位, 9, 0, 11);
             break;
         }

@@ -78,6 +78,37 @@ uint 代码字(const ref 映像材料 材料, ulong 偏移)
     return 取u32(材料.代码, 偏移, "AArch64 测试代码");
 }
 
+int 统计代码字(const ref 映像材料 材料, ulong 起点, ulong 终点, uint 字)
+{
+    int 次数 = 0;
+    for (ulong 位置 = 起点; 位置 + 4 <= 终点; 位置 += 4)
+        if (代码字(材料, 位置) == 字)
+            次数++;
+    return 次数;
+}
+
+bool 代码包含序列(const ref 映像材料 材料, ulong 起点, ulong 终点, const(uint)[] 序列)
+{
+    if (序列.length == 0)
+        return true;
+    const ulong 字节数 = cast(ulong)序列.length * 4;
+    for (ulong 位置 = 起点; 位置 + 字节数 <= 终点; 位置 += 4)
+    {
+        bool 相符 = true;
+        foreach (序号, 字; 序列)
+        {
+            if (代码字(材料, 位置 + cast(ulong)序号 * 4) != 字)
+            {
+                相符 = false;
+                break;
+            }
+        }
+        if (相符)
+            return true;
+    }
+    return false;
+}
+
 ulong 找函数终点(const ref 映像材料 材料, ulong 起点)
 {
     ulong 终点 = 材料.代码.length;
