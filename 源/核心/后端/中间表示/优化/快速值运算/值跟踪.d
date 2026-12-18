@@ -3,6 +3,7 @@ module 后端.中间表示.优化.快速值运算.值跟踪;
 import 后端.中间表示.基础 : 槽位号, 无槽位, 槽位类别, 值标签, 双精度位模式;
 import 后端.中间表示.指令 : 指令, 操作码;
 import 后端.中间表示.模块 : 中间函数;
+import 后端.中间表示.优化.快速值运算.契约角色 : 是快速整数标签;
 
 
 package enum 值描述类别 : ubyte
@@ -32,10 +33,11 @@ package struct 地址描述
     uint 索引;
 }
 
+/// 数值与旧三十二位/六十四位有符号整数支持快速路径；八位无符号整数及其余定宽整数、
+/// 地址与裸指针保守回退。
 package bool 是可快速标签(值标签 标签)
 {
-    return 标签 == 值标签.数值 || 标签 == 值标签.整数 ||
-        标签 == 值标签.字节 || 标签 == 值标签.长整数;
+    return 标签 == 值标签.数值 || 是快速整数标签(标签);
 }
 
 package bool 是已知非快速标签(const ref 值描述 描述)
@@ -52,8 +54,6 @@ package ulong 数值字面位(const ref 值描述 描述)
         case 值标签.整数:
         case 值标签.长整数:
             return 双精度位模式(cast(double) cast(long) 描述.载荷);
-        case 值标签.字节:
-            return 双精度位模式(cast(double)(描述.载荷 & 0xFFUL));
         default:
             return 0;
     }

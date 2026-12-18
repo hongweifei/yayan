@@ -100,6 +100,8 @@ struct 外部函数声明
 
 struct 全局变量
 {
+    /// 全局变量的完整键：模块全局为“模块命名空间·名称”，根程序为裸名称。
+    /// 合并、校验与转储均按此完整键精确判重，不同模块可使用相同的短名。
     string 名称;
     string 类型;
     ulong 大小;
@@ -177,11 +179,12 @@ int 查找外部函数索引(const ref 中间模块 模块, string 函数键)
     return -1;
 }
 
-int 查找全局索引(const ref 中间模块 模块, string 名称)
+/// 按完整键查找全局变量索引；精确匹配，不做短名拆分或前缀补全。
+int 查找全局索引(const ref 中间模块 模块, string 完整键)
 {
     foreach (i, 变量; 模块.全局变量表)
     {
-        if (变量.名称 == 名称)
+        if (变量.名称 == 完整键)
             return cast(int) i;
     }
     return -1;

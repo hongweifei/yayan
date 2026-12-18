@@ -1,13 +1,14 @@
 module 降级.原始函数;
 
 import 语言.语法树;
-import 语言.内置 : 是内置常量, 查找简单内置;
+import 语言.内置 : 是内置常量, 查找简单内置, 内置发射方式;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
 import 后端.中间表示.模块;
 import 降级.环境;
 import 降级.标量;
+import 降级.常量求值;
 import 降级.原始函数.定义与推断 : 原始函数定义与推断;
 import 降级.原始函数.转换与调用 : 原始函数转换与调用;
 import 降级.原始函数.表达式 : 原始函数表达式;
@@ -25,6 +26,7 @@ class 原始函数降级器
     private 循环目标[] 循环栈;
     private string[int] 符号类型表;
     private string[string] 名称类型表;
+    bool 禁止自尾调用;
 
     this(降级环境 环境, 函数构建器 构建)
     {

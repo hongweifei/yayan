@@ -1,10 +1,14 @@
 module 降级.环境;
 
 import 语言.语法树;
+import std.string : strip, indexOf;
 import 语言.类型;
 import 后端.中间表示.基础;
 import 后端.中间表示.指令;
 import 后端.中间表示.模块;
+import std.algorithm.searching : startsWith, endsWith;
+import std.conv : to;
+import 降级.标量 : 常量值;
 import 降级.运行库契约 : 是运行库命名空间;
 
 /// 降级模式配置。默认用于用户值程序；整模块原始模式用于运行库与平台适配模块。
@@ -73,6 +77,8 @@ struct 函数签名信息
     string 外部符号;
     string[] 参数类型;
     string 返回类型;
+    bool 可失败;
+    bool 禁止尾调用;
 }
 
 /// 一次降级共享的模块构建状态。函数签名来自前端节点与外部声明，不重新做名称解析。
@@ -83,6 +89,92 @@ class 降级环境
     函数签名信息[string] 函数签名表;
     int[int] 全局符号索引;
     int[string] 全局名称索引;
+    /// 常量声明节点、已求值结果与按符号登记的运行时常量全局索引。
+    const(节点)*[int] 常量节点表;
+    const(节点)*[string] 常量名称表;
+    常量值[int] 常量缓存;
+    bool[int] 常量求值中;
+    int[int] 常量全局索引;
+    /// 记录类型的字段布局：类型键到按声明顺序排列的字段名与字段类型。
+    string[][string] 记录字段名表;
+    string[][string] 记录字段类型表;
+
+    void 登记记录布局(string 类型键, const(string)[] 字段名, const(string)[] 字段类型)
+    {
+        if (类型键.length == 0)
+            return;
+        记录字段名表[类型键] = 字段名.dup;
+        记录字段类型表[类型键] = 字段类型.dup;
+    }
+
+    /// 按记录类型与字段名查字段序号（从 1 开始）与字段类型；查不到返回 false。
+    bool 查字段布局(string 记录类型, string 字段名, out string 字段类型, out int 字段序号)
+    {
+        字段类型 = "";
+        字段序号 = 0;
+        记录类型 = 规范类型名(记录类型);
+        auto 位置 = 记录类型 in 记录字段名表;
+        if (位置 is null)
+        {
+            if (记录类型 == 错误类型)
+            {
+                记录字段名表[错误类型] = ["代码", "说明"];
+                记录字段类型表[错误类型] = [文本类型, 文本类型];
+                位置 = 错误类型 in 记录字段名表;
+            }
+            else if (记录类型.startsWith("记录{") && 记录类型.endsWith("}"))
+            {
+                // 结构记录签名的字段布局不进入符号表，按“字段:类型”逐项解析。
+                string[] 名;
+                string[] 型;
+                auto 内容 = 记录类型["记录{".length .. $ - 1];
+                size_t 起;
+                int 层;
+                foreach (i, c; 内容)
+                {
+                    if (c == '{') ++层;
+                    else if (c == '}') --层;
+                    else if (c == ',' && 层 == 0)
+                    {
+                        添加记录字段(内容[起 .. i], 名, 型);
+                        起 = i + 1;
+                    }
+                }
+                if (起 < 内容.length)
+                    添加记录字段(内容[起 .. $], 名, 型);
+                登记记录布局(记录类型, 名, 型);
+                位置 = 记录类型 in 记录字段名表;
+            }
+        }
+        if (位置 is null)
+            return false;
+        foreach (i, 名; *位置)
+        {
+            if (名 == 字段名)
+            {
+                字段序号 = cast(int) i + 1;
+                auto 类型表 = 记录类型 in 记录字段类型表;
+                if (类型表 !is null && i < (*类型表).length)
+                    字段类型 = (*类型表)[i];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void 添加记录字段(string 项, ref string[] 名, ref string[] 型)
+    {
+        项 = 项.strip();
+        auto 位置 = 项.indexOf(":");
+        if (位置 < 0)
+        {
+            名 ~= 项;
+            型 ~= 任意类型;
+            return;
+        }
+        名 ~= 项[0 .. 位置];
+        型 ~= 项[位置 + 1 .. $];
+    }
 
     uint 登记文本(string 内容)
     {
@@ -100,6 +192,79 @@ class 降级环境
         if (名称.length > 0)
         {
             auto 位置 = 名称 in 全局名称索引;
+            if (位置 !is null)
+                return *位置;
+        }
+        return -1;
+    }
+
+    bool 登记常量节点(ref const 节点 节点值)
+    {
+        auto 键 = 节点值.完整键.length > 0 ? 节点值.完整键 : 节点值.名;
+        if (节点值.符号 > 0)
+            常量节点表[节点值.符号] = &节点值;
+        if (键.length > 0)
+            常量名称表[键] = &节点值;
+        if (节点值.名.length > 0 && !(节点值.名 in 常量名称表))
+            常量名称表[节点值.名] = &节点值;
+        return 节点值.符号 > 0;
+    }
+
+    const(节点)* 查常量节点(int 符号, string 完整键, string 名称)
+    {
+        if (符号 > 0)
+        {
+            auto 位置 = 符号 in 常量节点表;
+            if (位置 !is null)
+                return *位置;
+        }
+        if (完整键.length > 0)
+        {
+            auto 位置 = 完整键 in 常量名称表;
+            if (位置 !is null)
+                return *位置;
+        }
+        if (名称.length > 0)
+        {
+            auto 位置 = 名称 in 常量名称表;
+            if (位置 !is null)
+                return *位置;
+        }
+        return null;
+    }
+
+    bool 取常量缓存(int 符号, out 常量值 值)
+    {
+        if (符号 > 0)
+        {
+            auto 位置 = 符号 in 常量缓存;
+            if (位置 !is null)
+            {
+                值 = *位置;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void 设常量缓存(int 符号, const ref 常量值 值)
+    {
+        if (符号 > 0)
+            常量缓存[符号] = 值;
+    }
+
+    bool 常量是运行时全局(int 符号, string 完整键, string 名称)
+    {
+        if (符号 > 0 && 符号 in 常量全局索引)
+            return true;
+        return false;
+    }
+
+    int 查运行时常量全局(int 符号)
+    {
+        if (符号 > 0)
+        {
+            auto 位置 = 符号 in 常量全局索引;
             if (位置 !is null)
                 return *位置;
         }
@@ -305,4 +470,6 @@ struct 循环目标
 {
     标号号 跳出标号;
     标号号 继续标号;
+    /// 跳出或继续时需要保留的外层清理块数量；内层块清理在跳转前执行。
+    size_t 清理深度;
 }
