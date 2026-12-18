@@ -34,6 +34,14 @@ mixin template 函数引用解析()
             return true;
         if (名 in 可见函数 && 可见函数[名].length > 0)
             return true;
+        auto 规范名 = 语言.规范标准名(名);
+        if (规范名 != 名)
+        {
+            if (上下文.符号.函数(本地函数键(规范名)) > 0)
+                return true;
+            if (规范名 in 可见函数 && 可见函数[规范名].length > 0)
+                return true;
+        }
         return false;
     }
 
