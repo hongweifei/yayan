@@ -60,7 +60,7 @@ void 打印帮助()
     writeln("  雅言 新建 项目名称");
     writeln("  雅言 检查 源文件（可选：--语言；--json）");
     writeln("  雅言 检查项目（可选：--清单 项目.json；--json）");
-    writeln("  雅言 转译 源文件（可选：-o 输出文件；--语言；--调试）");
+    writeln("  雅言 转译 源文件（可选：-o 输出文件；--语言；--目标 宿主|裸机；--调试；--发布；--最终）");
     writeln("  雅言 语法树 源文件（可选：--语言）");
     writeln("  雅言 版本");
     writeln("  雅言 帮助");
@@ -78,12 +78,13 @@ void 打印帮助()
     writeln("  “检查”分析单个源文件并执行类型检查，不生成可执行文件。");
     writeln("  “检查项目”分析项目内全部源文件，不生成可执行文件。");
     writeln("  “检查”与“检查项目”加“--json”时输出机器可读结果。");
-    writeln("  “转译”输出目标无关的中间表示文本，便于检查降级结果，默认扩展名为 .ir。");
+    writeln("  “转译”默认输出用户程序未链接的中间表示文本，默认扩展名为 .ir；");
+    writeln("  加“--最终”按完整流水线输出已合并、链接、校验与优化的最终中间表示。");
     writeln("  “语法树”输出归一后的语法树 JSON。");
     writeln("  “--调试”保留调试构建语义；“--发布”关闭断言；默认构建保留断言。");
     writeln("  源码语言可用“--语言”指定：中文、英文、日文。");
     writeln("  源文件首行也可写“#语言 中文”等指令覆盖默认语言。");
-    writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug。");
+    writeln("  命令与选项也可以写英文：build、run、check-project、--manifest、--target bare、--debug、--final。");
     writeln("  交叉编译目标写“--目标 系统-架构”：linux-x86_64、linux-aarch64、macos-x86_64、macos-arm64、windows-x86_64、windows-aarch64。");
 }
 
@@ -95,9 +96,10 @@ struct 选项
     string 目标 = "宿主";
     bool JSON;
     构建模式 模式;
+    bool 最终;
 }
 
-选项 解析选项(string[] 参数, bool 允许JSON = false)
+选项 解析选项(string[] 参数, bool 允许JSON = false, bool 允许最终 = false)
 {
     选项 o;
     for (size_t i = 0; i < 参数.length; ++i)
@@ -137,6 +139,12 @@ struct 选项
             if (!允许JSON)
                 throw new Exception("“--json”只用于检查命令。");
             o.JSON = true;
+        }
+        else if (a == "--最终" || a == "--final")
+        {
+            if (!允许最终)
+                throw new Exception("“--最终”只用于转译命令。");
+            o.最终 = true;
         }
         else if (o.源文件.length == 0)
             o.源文件 = a;

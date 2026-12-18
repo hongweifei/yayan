@@ -1,7 +1,7 @@
 module 驱动.流水线;
 
-import std.file : exists, write;
-import std.path : setExtension, stripExtension;
+import std.file : exists, mkdirRecurse, write;
+import std.path : dirName, setExtension, stripExtension;
 import std.stdio;
 
 import 公共.诊断 : 诊断错误, 诊断集合, 检查成功JSON, 检查失败JSON, 诊断JSON, 诊断列表JSON;
@@ -13,8 +13,8 @@ import 驱动.命令行;
 import 公共.目标模型 : 解析目标;
 public import 驱动.查找路径 : 搜索路径;
 import 驱动.原生编译 : 编译原生;
-import 降级.环境 : 降级配置;
-import 降级.入口 : 降级程序;
+import 驱动.原生流水线 : 降级用户程序, 构建最终模块;
+import 后端.中间表示.模块 : 中间模块;
 import 后端.中间表示.转储 : 转储模块;
 
 int 编译到(string 源文件, string 输出, string[] 模块路径,
@@ -35,26 +35,64 @@ int 命令编译(string[] 参数)
         null, "", 目标.名);
 }
 
+private void 写出中间表示(string 输出, string 文本)
+{
+    try
+    {
+        const 输出目录 = dirName(输出);
+        if (输出目录.length > 0 && !exists(输出目录))
+            mkdirRecurse(输出目录);
+        write(输出, 文本);
+    }
+    catch (Exception e)
+    {
+        throw new Exception("无法写入中间表示文件“" ~ 输出 ~ "”：" ~ e.msg);
+    }
+}
+
 int 命令转译(string[] 参数)
 {
-    auto o = 解析选项(参数);
+    auto o = 解析选项(参数, false, true);
     if (!exists(o.源文件))
     {
         stderr.writeln("找不到源文件：" ~ o.源文件);
         return 1;
     }
-    auto 树 = 分析源文件(o.源文件, 搜索路径(o.源文件), true, null, o.语言);
-    // 转译导出用户程序单独降级后的未链接中间表示，便于检查前端降级结果；
-    // 可执行文件的合并、链接、优化与校验由原生编译统一完成。
-    auto 模块 = 降级程序(树, 降级配置.init);
-    auto 文本 = 转储模块(模块);
-    auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "ir");
+
     try
-        write(输出, 文本);
+    {
+        中间模块 模块;
+        if (o.最终)
+        {
+            auto 目标 = 解析目标(o.目标);
+            模块 = 构建最终模块(o.源文件, 搜索路径(o.源文件), null, o.语言,
+                o.模式, null, "", 目标);
+        }
+        else
+        {
+            // 默认仅导出用户程序降级后的未链接中间表示，不加载运行库。
+            模块 = 降级用户程序(o.源文件, 搜索路径(o.源文件), null, o.语言,
+                o.模式, null, "");
+        }
+        auto 文本 = 转储模块(模块);
+        auto 输出 = o.输出.length > 0 ? o.输出 : setExtension(o.源文件, "ir");
+        写出中间表示(输出, 文本);
+        writeln("已生成中间表示文件：" ~ 输出);
+        return 0;
+    }
+    catch (诊断集合 e)
+    {
+        throw e;
+    }
+    catch (诊断错误 e)
+    {
+        throw e;
+    }
     catch (Exception e)
-        throw new Exception("无法写入中间表示文件“" ~ 输出 ~ "”：" ~ e.msg);
-    writeln("已生成中间表示文件：" ~ 输出);
-    return 0;
+    {
+        stderr.writeln(e.msg);
+        return 1;
+    }
 }
 
 int 命令检查(string[] 参数)
