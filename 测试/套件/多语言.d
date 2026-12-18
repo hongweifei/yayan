@@ -270,13 +270,12 @@ print answer.
     const 语言检查项目 = buildPath(临时, "语言检查项目");
     mkdirRecurse(buildPath(语言检查项目, "源"));
     写文本(buildPath(语言检查项目, "源", "工具.雅"),
-        `function value():
-    return 3.
+        `let marker = 3.
 `);
     写文本(buildPath(语言检查项目, "源", "主程序.雅"),
         `#language 英文
 import <工具>.
-print value().
+print 3.
 `);
     写文本(buildPath(语言检查项目, "项目.json"),
         `{` ~ "\n" ~

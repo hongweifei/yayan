@@ -40,6 +40,21 @@ void 写文本(string 路径, string 内容)
     值.可执行 = 可执行;
     return 值;
 }
+/// 在当前套件临时目录写入一个模块源文件，返回其路径。
+string 写模块(string 名, string 内容)
+{
+    const 路径 = buildPath(临时, 名 ~ ".雅");
+    写文本(路径, 内容);
+    return 路径;
+}
+
+/// 写入多个模块源文件后编译主程序，供模块与包级用例共用。
+结果 编译带模块(string 名, string 主内容, string[string] 模块)
+{
+    foreach (模块名, 内容; 模块)
+        写模块(模块名, 内容);
+    return 编译源(名, 主内容);
+}
 
 结果 运行示例(string 名)
 {
