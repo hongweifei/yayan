@@ -50,6 +50,7 @@ bool 复制传播模块(ref 中间模块 模块)
                     continue;
                 }
                 auto 条 = 函数.指令表[i];
+                条.参数槽位 = 条.参数槽位.dup;
                 const auto 模式 = 取操作码模式(条.操作);
                 bool 本条变化 = false;
 
