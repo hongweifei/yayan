@@ -1,6 +1,6 @@
 module 工具.打包.主程序;
 
-import std.algorithm : canFind;
+import std.algorithm : canFind, sort;
 import std.digest : toHexString;
 import std.digest.sha : SHA256;
 import std.file : SpanMode, copy, dirEntries, exists, mkdirRecurse, read, readText,
@@ -66,13 +66,29 @@ string 相对路径(string 路径, string 根)
 /// 把目录树加入压缩包，成员名写成“包名/相对路径”，分隔符统一为斜杠。
 void 加入目录(ref ZipArchive 压缩包, string 根, string 包名)
 {
+    struct 待加入
+    {
+        string 成员名;
+        string 路径;
+    }
+    待加入[] 清单;
     foreach (条目; dirEntries(根, SpanMode.depth))
     {
         if (条目.isDir)
             continue;
+        清单 ~= 待加入((包名 ~ "/" ~ 相对路径(条目.name, 根)).replace("\\", "/"), 条目.name);
+    }
+    清单.sort!((甲, 乙) => 甲.成员名 < 乙.成员名);
+    // ZipArchive 按成员 index 排序写出；显式编号以保持路径顺序与构建确定性。
+    uint 序号 = 0;
+    foreach (项; 清单)
+    {
         auto 成员 = new ArchiveMember();
-        成员.name = (包名 ~ "/" ~ 相对路径(条目.name, 根)).replace("\\", "/");
-        成员.expandedData(cast(ubyte[]) read(条目.name));
+        成员.name = 项.成员名;
+        成员.index = 序号++;
+        成员.expandedData(cast(ubyte[]) read(项.路径));
+        // 通用标志位第 11 位：成员名使用 UTF-8 编码，避免中文路径乱码。
+        成员.flags |= 0x800;
         成员.compressionMethod = CompressionMethod.deflate;
         压缩包.addMember(成员);
     }
