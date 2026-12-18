@@ -5,6 +5,7 @@ import 后端.接口.映像材料;
 import 后端.格式.公共.字节缓冲;
 import 后端.格式.公共.数据区;
 import 后端.格式.公共.修正;
+import 后端.格式.公共.符号表;
 
 /// 写出 PE32+ 可执行文件。
 ///
@@ -117,6 +118,45 @@ ubyte[] 写出PE(ref const 映像材料 材料)
     const uint 镜像大小 = cast(uint)对齐向上(数据节RVA +
         (数据虚拟大小 > 数据原始大小 ? 数据虚拟大小 : 数据原始大小), 节对齐);
 
+    // COFF 符号表：名称 <= 8 字节内联，否则写入字符串表；Value 为 .text 节内偏移。
+    auto 函数符号 = 构建函数符号(材料);
+    const bool 有符号表 = 函数符号.length > 0;
+    const uint 符号表文件偏移 = 数据原始偏移 + 数据原始大小;
+    ubyte[] 符号表字节;
+    ubyte[] COFF字符串表字节;
+    if (有符号表)
+    {
+        字符串表 名称表 = 字符串表.构造(false);
+        字节缓冲 符号缓冲;
+        foreach (符号; 函数符号)
+        {
+            if (PE名称可内联(符号.名称))
+            {
+                foreach (i; 0 .. PE内联名称上限)
+                    符号缓冲.写u8(i < 符号.名称.length ?
+                        cast(ubyte)符号.名称[i] : 0);
+            }
+            else
+            {
+                符号缓冲.写u32(0);
+                const ulong 名称偏移 = 名称表.添加(符号.名称);
+                符号缓冲.写u32(cast(uint)(4 + 名称偏移));
+            }
+            if (符号.偏移 > uint.max)
+                throw new Exception("PE 写出器：函数符号偏移超出 32 位范围。");
+            符号缓冲.写u32(cast(uint)符号.偏移);
+            符号缓冲.写u16(1); // .text 节序号
+            符号缓冲.写u16(0x20); // IMAGE_SYM_TYPE_FUNCTION
+            符号缓冲.写u8(符号.绑定 == 符号绑定.外部 ? 2 : 3);
+            符号缓冲.写u8(0); // NumberOfAuxSymbols
+        }
+        符号表字节 = 符号缓冲.数据;
+        字节缓冲 字符串缓冲;
+        字符串缓冲.写u32(cast(uint)(4 + 名称表.数据.length));
+        字符串缓冲.追加(名称表.数据);
+        COFF字符串表字节 = 字符串缓冲.数据;
+    }
+
     字节缓冲 数据缓冲;
     数据缓冲.追加(数据初始);
     数据缓冲.补零到(数据原始长);
@@ -188,8 +228,8 @@ ubyte[] 写出PE(ref const 映像材料 材料)
     文件.写u16(机器);
     文件.写u16(cast(ushort)节数);
     文件.写u32(0); // TimeDateStamp
-    文件.写u32(0); // PointerToSymbolTable
-    文件.写u32(0); // NumberOfSymbols
+    文件.写u32(有符号表 ? 符号表文件偏移 : 0); // PointerToSymbolTable
+    文件.写u32(cast(uint)函数符号.length); // NumberOfSymbols
     文件.写u16(cast(ushort)可选头大小);
     文件.写u16(0x0022); // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
 
@@ -249,6 +289,11 @@ ubyte[] 写出PE(ref const 映像材料 材料)
     文件.补零到(文本原始偏移 + 文本原始大小);
     文件.追加(数据缓冲.数据);
     文件.补零到(数据原始偏移 + 数据原始大小);
+    if (有符号表)
+    {
+        文件.追加(符号表字节);
+        文件.追加(COFF字符串表字节);
+    }
     return 文件.数据;
 }
 

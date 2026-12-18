@@ -7,6 +7,7 @@ import 后端.格式.公共.数据区;
 import 后端.格式.公共.修正;
 import 后端.格式.MachO实现.代码签名 : 签名总长度, 生成签名;
 import 后端.格式.MachO实现.绑定流 : 生成绑定流;
+import 后端.格式.MachO实现.符号表 : MachO符号数据, 生成MachO符号表;
 
 /// 写出 Mach-O 64 可执行文件。
 ///
@@ -61,13 +62,15 @@ ubyte[] 写出MachO(ref const 映像材料 材料)
     const uint 数据段命令大小 = 72 + 80 * 数据节数;
     uint 命令总大小 = 72 + 文本段命令大小 + 数据段命令大小 + 72; // 四段
     命令总大小 += 48; // LC_DYLD_INFO_ONLY
+    命令总大小 += 24; // LC_SYMTAB
+    命令总大小 += 80; // LC_DYSYMTAB
     命令总大小 += 24; // LC_MAIN
     命令总大小 += 24; // LC_BUILD_VERSION
     foreach (库名; 库名表)
         命令总大小 += cast(uint)对齐向上(24 + 库名.length + 1, 8);
     if (是ARM64)
         命令总大小 += 16; // LC_CODE_SIGNATURE
-    const uint 命令数 = 4 + 1 + cast(uint)库名表.length + 1 + 1 + (是ARM64 ? 1 : 0);
+    const uint 命令数 = 4 + 1 + cast(uint)库名表.length + 1 + 1 + (是ARM64 ? 1 : 0) + 2;
 
     const ulong 文本偏移 = 对齐向上(32 + 命令总大小, 16);
     const ulong 文本内容结束 = 有导入 ?
@@ -95,13 +98,20 @@ ubyte[] 写出MachO(ref const 映像材料 材料)
     const ulong 绑定文件偏移 = 有导入 ? 链接文件偏移 : 0;
     const ulong 绑定大小 = 绑定数据.length;
 
+    auto 符号数据 = 生成MachO符号表(材料, 文本偏移, 数据文件偏移, 有导入);
+    const ulong 符号表相对偏移 = 对齐向上(绑定大小, 8);
+    const ulong 符号表文件偏移 = 链接文件偏移 + 符号表相对偏移;
+    const ulong 字符串表相对偏移 = 符号表相对偏移 + 符号数据.符号表.length;
+    const ulong 字符串表文件偏移 = 链接文件偏移 + 字符串表相对偏移;
+    const ulong 字符串表大小 = 符号数据.字符串表.length;
+
     const string 标识符 = "com.yayan.image";
     ulong 签名文件偏移 = 0;
     ulong 签名大小 = 0;
-    ulong 链接文件大小 = 绑定大小;
+    ulong 链接文件大小 = 字符串表相对偏移 + 字符串表大小;
     if (是ARM64)
     {
-        const ulong 签名相对偏移 = 对齐向上(绑定大小, 16);
+        const ulong 签名相对偏移 = 对齐向上(链接文件大小, 16);
         签名文件偏移 = 链接文件偏移 + 签名相对偏移;
         const ulong 代码限制 = 签名文件偏移;
         签名大小 = 签名总长度(代码限制, 签名页指数, 标识符);
@@ -218,6 +228,26 @@ ubyte[] 写出MachO(ref const 映像材料 材料)
             命令.写u8(0);
     }
 
+    // LC_SYMTAB。
+    命令.写u32(0x2);
+    命令.写u32(24);
+    命令.写u32(cast(uint)符号表文件偏移);
+    命令.写u32(cast(uint)符号数据.符号数);
+    命令.写u32(cast(uint)字符串表文件偏移);
+    命令.写u32(cast(uint)字符串表大小);
+
+    // LC_DYSYMTAB。
+    命令.写u32(0xB);
+    命令.写u32(80);
+    命令.写u32(0); // ilocalsym
+    命令.写u32(cast(uint)符号数据.本地符号数);
+    命令.写u32(cast(uint)符号数据.本地符号数); // iextdefsym
+    命令.写u32(cast(uint)符号数据.外部符号数);
+    命令.写u32(cast(uint)符号数据.符号数); // iundefsym
+    命令.写u32(0); // nundefsym
+    foreach (i; 0 .. 12)
+        命令.写u32(0);
+
     // LC_MAIN。
     命令.写u32(0x80000028);
     命令.写u32(24);
@@ -263,6 +293,9 @@ ubyte[] 写出MachO(ref const 映像材料 材料)
     文件.追加(数据缓冲.数据);
     文件.补零到(数据文件偏移 + 数据文件大小);
     文件.追加(绑定数据);
+    文件.补零到(链接文件偏移 + 符号表相对偏移);
+    文件.追加(符号数据.符号表);
+    文件.追加(符号数据.字符串表);
     if (是ARM64)
     {
         文件.补零到(签名文件偏移);
