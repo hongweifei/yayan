@@ -145,13 +145,11 @@ ulong 找反向无条件分支(const ref 映像材料 材料, ulong 起点, ulon
     return ulong.max;
 }
 
-bool 函数区间调用(const ref 映像材料 材料, ulong 起点, ulong 终点, ulong 目标)
+ulong 找函数区间调用(const ref 映像材料 材料, ulong 起点, ulong 终点, ulong 目标)
 {
     for (ulong 位置 = 起点; 位置 + 4 <= 终点; 位置 += 4)
     {
-        uint 字;
-        foreach (字节; 0 .. 4)
-            字 |= cast(uint)材料.代码[cast(size_t)位置 + 字节] << (8 * 字节);
+        const uint 字 = 代码字(材料, 位置);
         if ((字 & 0xFC000000u) != 0x94000000u)
             continue;
         int 立即 = cast(int)(字 & 0x03FFFFFFu);
@@ -159,9 +157,14 @@ bool 函数区间调用(const ref 映像材料 材料, ulong 起点, ulong 终�
             立即 |= ~0x03FFFFFF;
         const long 调用目标 = cast(long)位置 + cast(long)立即 * 4;
         if (调用目标 == cast(long)目标)
-            return true;
+            return 位置;
     }
-    return false;
+    return ulong.max;
+}
+
+bool 函数区间调用(const ref 映像材料 材料, ulong 起点, ulong 终点, ulong 目标)
+{
+    return 找函数区间调用(材料, 起点, 终点, 目标) != ulong.max;
 }
 
 /// 为直接构造的后端测试模块补齐链接契约并执行链接，解析入口、调用目标与可选运行库钩子。
