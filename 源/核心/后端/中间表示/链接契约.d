@@ -10,8 +10,7 @@ struct 链接契约
     string 进入函数;
     string 离开函数;
     string 设置位置;
-    string 作用域标记;
-    string 作用域绑定;
-    string 作用域释放;
+    string 根帧进入;
+    string 根帧离开;
     string 注册全局;
 }

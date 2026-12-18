@@ -23,7 +23,8 @@ bool 不可达清理模块(ref 中间模块 模块)
         bool 有删除 = false;
         foreach (i, 条; 函数.指令表)
         {
-            if (!指令可达(控制流, cast(uint) i))
+            if (cast(uint) i >= 函数.根序言长度 &&
+                !指令可达(控制流, cast(uint) i))
             {
                 旧到新[i] = 无槽位;
                 有删除 = true;

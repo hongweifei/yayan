@@ -44,6 +44,11 @@ bool 复制传播模块(ref 中间模块 模块)
             uint[uint] 复制源;
             foreach (i; 块.起始 .. 块.结束)
             {
+                if (i < 函数.根序言长度)
+                {
+                    复制源 = null;
+                    continue;
+                }
                 auto 条 = 函数.指令表[i];
                 const auto 模式 = 取操作码模式(条.操作);
                 bool 本条变化 = false;

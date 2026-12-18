@@ -207,6 +207,11 @@ bool 常量折叠模块(ref 中间模块 模块)
             ulong[uint] 已知;
             foreach (i; 块.起始 .. 块.结束)
             {
+                if (i < 函数.根序言长度)
+                {
+                    已知 = null;
+                    continue;
+                }
                 ref 条 = 函数.指令表[i];
                 const 操作码 操作 = 条.操作;
                 if (操作 == 操作码.标号)
