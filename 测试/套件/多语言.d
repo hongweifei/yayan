@@ -26,9 +26,9 @@ else:
         "英文", "6,9,positive", "英文：自然语序、括号调用与条件分支应生成规范 AST");
 
     验证语言输出("英文遍历",
-        `let xs = table: 1, 2.
-for each x in xs:
-    print x.
+        `let 数列 = table: 1, 2.
+for each 元素 in 数列:
+    print 元素.
 `,
         "英文", "1,2", "英文：for each 应使用自然语序");
 
@@ -69,8 +69,8 @@ let i = 3.
 while i > 0, set i = i - 1.
 print i.
 for i from 1 to 3, print i.
-let xs = table: 1, 2.
-for each x in xs, print x.
+let 数列 = table: 1, 2.
+for each 元素 in 数列, print 元素.
 `,
         "英文", "pos,0,1,2,3,1,2",
         "英文：控制流只有一条语句时用逗号直接引出语句体");
@@ -83,8 +83,8 @@ greet().
         "英文", "hi", "英文：语句开头的函数调用不应被误判为类型标注");
 
     验证语言输出("英文记录定义",
-        `record point: x (number), y (number).
-let p (point) = record: x = 3, y = 4.
+        `record point: 横 (number), 纵 (number).
+let p (point) = record: 横 = 3, 纵 = 4.
 print p.
 `,
         "英文", "point：3、4", "英文：记录定义应写成“record 名称：字段（类型）、……”");
@@ -195,8 +195,8 @@ print sum.
 
     验证语言输出("英文标准库",
         `import <数学>.
-let x = 3.
-print 平方(x).
+let 甲 = 3.
+print 平方(甲).
 `,
         "英文", "9", "英文：括号调用应能导入中文标准库");
 
@@ -219,8 +219,8 @@ print sum(values).
          "日文：诊断位置与常用说明应按源码语言输出");
 
     auto 英文表元素 = 编译源("英文表元素标注",
-        `let xs (table(number)) = table: 1, 2.
-let x (text) = item(xs, 1).
+        `let 数列 (table(number)) = table: 1, 2.
+let 元素 (text) = item(数列, 1).
 `,
         false, "英文");
     断言(英文表元素.码 == 1 && 英文表元素.输出.canFind("Type mismatch") &&
@@ -228,15 +228,15 @@ let x (text) = item(xs, 1).
 
     验证语言输出("语言指令",
         `#语言 英文
-let x = 3.
-print x.
+let 甲 = 3.
+print 甲.
 `,
         "中文", "3", "语言指令：源文件首行应覆盖命令行默认语言");
 
     验证语言输出("英文语言指令",
         `#language 英文
-let x = 4.
-print x.
+let 甲 = 4.
+print 甲.
 `,
         "中文", "4", "语言指令：英文写法应与中文写法等效");
 
@@ -327,4 +327,47 @@ print value().
          "标准库：补齐与空重复文本");
     断言(标准库行[14] == "空" && 标准库行[15] == "空" && 标准库行[16] == "空",
          "标准库：空表的最值与平均值");
+
+    验证语言输出("英文逗号实参",
+        `function 合计(甲, 乙):
+    return 甲 + 乙.
+function 取首(甲, 乙):
+    return 甲.
+let 数列 = table: 1, 2.
+print 合计(3, 4).
+print 取首(8, 9).
+print 数列.
+`,
+        "英文", "7,8,表：1、2", "英文：圆括号实参之间的逗号应保持参数分隔");
+
+    验证语言输出("中文语言指令",
+        `#语言 中文
+甲为三，输出甲。
+`,
+        "英文", "3", "语言指令：首行#语言 中文应切换中文前端");
+
+    验证语言输出("中文语言指令多空格",
+        `#语言   中文
+甲为四，输出甲。
+`,
+        "英文", "4", "语言指令：语言名之前允许多个空白与制表符");
+
+    验证语言输出("英文语言指令小写",
+        `#language english
+let 值 = 5.
+print 值.
+`,
+        "中文", "5", "语言指令：#language english应切换英文前端");
+
+    验证错误("语言指令缺空格",
+        `#语言中文
+甲为三，输出甲。
+`,
+        "语言指令之后应写空格与语言名称", "语言指令：中文前缀后必须写空格");
+
+    验证错误("英文语言指令缺空格",
+        `#languageenglish
+print 1.
+`,
+        "语言指令之后应写空格与语言名称", "语言指令：英文前缀后必须写空格");
 }
