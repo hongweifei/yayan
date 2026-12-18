@@ -35,7 +35,7 @@ mixin template 预登记()
         final switch (语言.语法)
         {
             case 语法风格.中文:
-                auto 函数头 = regex(r"^[ \t]*([^\s，。、：（）“”‘’`]+?)函数(接受|返回|如下)", "m");
+                auto 函数头 = regex(r"^[ \t]*([^\s，。、：（）“”‘’`]+?)函数(接受|返回|如下|可能失败)", "m");
                 foreach (m; 源文本.matchAll(函数头))
                 {
                     auto 参数个数 = m.captures[2] == "接受" ? 读参数个数(m.post) : 0;

@@ -151,6 +151,12 @@ mixin template 词流状态()
             case "空":
             case "负":
             case "引":
+            case "尝试执行":
+            case "尝试":
+            case "如果出错":
+            case "报错":
+            case "将":
+            case "离开时":
                 return true;
             default:
                 return false;
@@ -166,15 +172,32 @@ mixin template 词流状态()
         {
             if (是已知函数(首.文))
                 return true;
-            auto 次 = 看(2);
-            return 次.类 == 词类.关键字 &&
-                (次.键 == "增加" || 次.键 == "追加" ||
-                 次.键 == "加上" || 次.键 == "末尾");
+            for (int k = 2; k < 10; ++k)
+            {
+                auto w = 看(k);
+                if (w.类 == 词类.结束)
+                    break;
+                if (w.类 == 词类.标点)
+                {
+                    if (w.文 == "。" || w.文 == "？" || w.文 == "！" ||
+                        w.文 == "；" || w.文 == "，" || w.文 == "：")
+                        break;
+                    continue;
+                }
+                if (w.类 == 词类.关键字 &&
+                    (w.键 == "变为" || w.键 == "固定" || w.键 == "为" ||
+                     w.键 == "增加" || w.键 == "追加" ||
+                     w.键 == "加上" || w.键 == "末尾"))
+                    return true;
+            }
+            return false;
         }
         if (首.类 != 词类.关键字)
             return false;
         return 首.键 == "以" || 首.键 == "求" ||
-            首.键 == "表" || 首.键 == "引";
+            首.键 == "表" || 首.键 == "引" ||
+            首.键 == "尝试执行" || 首.键 == "尝试" ||
+            首.键 == "如果出错" || 首.键 == "报错" || 首.键 == "将" || 首.键 == "离开时";
     }
 
     /// 以名称开头、且名称含关键字用字时，词流会按已登记名称切分，未登记的
@@ -215,6 +238,12 @@ mixin template 词流状态()
             case "返回":
             case "跳出":
             case "继续":
+            case "尝试执行":
+            case "尝试":
+            case "如果出错":
+            case "报错":
+            case "将":
+            case "离开时":
                 return true;
             default:
                 return false;

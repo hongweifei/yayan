@@ -27,8 +27,17 @@ import 前端.词法.标点 : 左分组标, 右分组标;
     配置.右书名号 = '>';
     配置.类型别名 = [
         "number": "数值",
-        "integer": "整数",
-        "byte": "字节",
+        "integer": "三十二位有符号整数",
+        "byte": "八位无符号整数",
+        "long": "六十四位有符号整数",
+        "signed_byte": "八位有符号整数",
+        "unsigned_byte": "八位无符号整数",
+        "signed_short": "十六位有符号整数",
+        "unsigned_short": "十六位无符号整数",
+        "unsigned_integer": "三十二位无符号整数",
+        "unsigned_long": "六十四位无符号整数",
+        "pointer": "裸指针",
+        "error": "错误",
         "text": "文本",
         "boolean": "真伪",
         "table": "表",
@@ -51,8 +60,15 @@ import 前端.词法.标点 : 左分组标, 右分组标;
         "length": "长度",
         "text": "文本",
         "number": "数值",
-        "integer": "整数",
-        "byte": "字节",
+        "integer": "三十二位有符号整数",
+        "byte": "八位无符号整数",
+        "long": "六十四位有符号整数",
+        "signed_byte": "八位有符号整数",
+        "unsigned_byte": "八位无符号整数",
+        "signed_short": "十六位有符号整数",
+        "unsigned_short": "十六位无符号整数",
+        "unsigned_integer": "三十二位无符号整数",
+        "unsigned_long": "六十四位无符号整数",
         "type": "类型",
         "item": "项",
         "set_item": "置项",
@@ -172,6 +188,16 @@ import 前端.词法.标点 : 左分组标, 右分组标;
     加关键字(配置, "左移", ["shift_left"]);
     加关键字(配置, "右移", ["shift_right"]);
     加关键字(配置, "取反", ["bit_not"]);
+
+    加关键字(配置, "固定", ["constant"]);
+    加关键字(配置, "本模块", ["module"]);
+    加关键字(配置, "公开", ["public"]);
+    加关键字(配置, "模块初始化", ["module_init"]);
+    加关键字(配置, "可能失败", ["may_fail"]);
+    加关键字(配置, "尝试", ["try"]);
+    加关键字(配置, "出错", ["on_error"]);
+    加关键字(配置, "报错", ["raise"]);
+    加关键字(配置, "离开时", ["on_leave"]);
 
     配置.符号关键字 = [
         "+": "加", "-": "减", "*": "乘", "/": "除以", "%": "余",

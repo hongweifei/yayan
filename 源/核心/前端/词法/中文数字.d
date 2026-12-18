@@ -119,6 +119,88 @@ ulong 解析纯整数(dstring 文)
     return 值;
 }
 
+private ulong 检查加(ulong 甲, ulong 乙)
+{
+    if (甲 > ulong.max - 乙)
+        throw new Exception("整数超出六十四位范围。");
+    return 甲 + 乙;
+}
+
+private ulong 检查乘(ulong 甲, ulong 乙)
+{
+    if (乙 != 0 && 甲 > ulong.max / 乙)
+        throw new Exception("整数超出六十四位范围。");
+    return 甲 * 乙;
+}
+
+/// 解析完整的中文整数写法，支持零/〇/两、百/千/万/亿与纯数字连写，保持六十四位精度。
+ulong 解析中文整数(dstring 文)
+{
+    if (文.length == 0)
+        throw new Exception("缺少数字。");
+    bool 有单位;
+    foreach (dchar c; 文)
+    {
+        if (单位值(c) != 0)
+        {
+            有单位 = true;
+            break;
+        }
+    }
+    if (!有单位)
+        return 解析纯整数(文);
+
+    ulong 总计;
+    ulong 段;
+    ulong 当前;
+    foreach (dchar c; 文)
+    {
+        int d = 数字值(c);
+        if (d >= 0)
+        {
+            if (d == 0)
+                当前 = 0;
+            else
+                当前 = cast(ulong) d;
+            continue;
+        }
+        if (c == '点')
+            throw new Exception("整数不能包含小数点。");
+        ulong 单位 = cast(ulong) 单位值(c);
+        if (单位 == 0)
+            throw new Exception("无法识别的数字用字。");
+        if (c == '十' || c == '百' || c == '千')
+        {
+            if (当前 == 0)
+                当前 = 1;
+            段 = 检查加(段, 检查乘(当前, 单位));
+            当前 = 0;
+        }
+        else if (c == '万')
+        {
+            段 = 检查加(段, 当前);
+            当前 = 0;
+            if (段 == 0)
+                段 = 1;
+            总计 = 检查加(总计, 检查乘(段, 10000));
+            段 = 0;
+        }
+        else if (c == '亿')
+        {
+            段 = 检查加(段, 当前);
+            当前 = 0;
+            auto 前 = 检查加(总计, 段);
+            if (前 == 0)
+                前 = 1;
+            总计 = 检查乘(前, 100000000);
+            段 = 0;
+        }
+        else
+            throw new Exception("无法识别的数字用字。");
+    }
+    return 检查加(检查加(总计, 段), 当前);
+}
+
 /// 解析完整的中文数字写法，允许“点”引出小数部分。
 double 解析中文数(string 文)
 {

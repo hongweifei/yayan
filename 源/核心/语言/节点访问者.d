@@ -37,6 +37,13 @@ interface 节点访问者
     void 访问类型判断(ref 节点 n);
     void 访问细化定义(ref 节点 n);
     void 访问细化校验(ref 节点 n);
+    void 访问常量声明(ref 节点 n);
+    void 访问公开声明(ref 节点 n);
+    void 访问模块初始化(ref 节点 n);
+    void 访问尝试(ref 节点 n);
+    void 访问出错(ref 节点 n);
+    void 访问报错(ref 节点 n);
+    void 访问离开时(ref 节点 n);
 }
 
 void 接受(ref 节点 n, 节点访问者 访问者)
@@ -74,5 +81,12 @@ void 接受(ref 节点 n, 节点访问者 访问者)
         case 节点类.类型判断: 访问者.访问类型判断(n); break;
         case 节点类.细化定义: 访问者.访问细化定义(n); break;
         case 节点类.细化校验: 访问者.访问细化校验(n); break;
+        case 节点类.常量声明: 访问者.访问常量声明(n); break;
+        case 节点类.公开声明: 访问者.访问公开声明(n); break;
+        case 节点类.模块初始化: 访问者.访问模块初始化(n); break;
+        case 节点类.尝试: 访问者.访问尝试(n); break;
+        case 节点类.出错: 访问者.访问出错(n); break;
+        case 节点类.报错: 访问者.访问报错(n); break;
+        case 节点类.离开时: 访问者.访问离开时(n); break;
     }
 }
