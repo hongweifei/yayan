@@ -17,6 +17,7 @@ import 后端.公共.编码工具;
 import 后端.公共.导入规划;
 import 后端.公共.槽位布局;
 import 后端.公共.调用布局;
+import 后端.公共.寄存器分配 : 寄存器分配计划, 规划寄存器分配;
 import 后端.公共.裸机布局 : 共享裸机装载基址 = 裸机装载基址,
     共享裸机堆偏移 = 裸机堆偏移,
     共享裸机堆大小 = 裸机堆大小,
@@ -36,6 +37,10 @@ private immutable 寄存器[4] 视窗整数寄存器 = [
 
 private immutable 寄存器[6] 系统整数寄存器 = [
     寄存器.rdi, 寄存器.rsi, 寄存器.rdx, 寄存器.rcx, 寄存器.r8, 寄存器.r9
+];
+
+private immutable 寄存器[5] 热槽寄存器池 = [
+    寄存器.rbx, 寄存器.r12, 寄存器.r13, 寄存器.r14, 寄存器.r15
 ];
 
 private class x86_64生成器
@@ -72,6 +77,9 @@ private class x86_64生成器
     // 当前函数状态。
     long[] 槽位偏移表;
     ulong 帧大小;
+    ulong 保存区大小;
+    ulong 总栈帧大小;
+    寄存器分配计划 寄存器计划;
     uint 内部标号计数;
     uint 当前函数体标号;
     bool[] 当前尾调用集;
