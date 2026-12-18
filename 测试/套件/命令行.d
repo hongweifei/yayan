@@ -4,11 +4,29 @@ import std.algorithm : all, canFind;
 import std.file : copy, exists, mkdirRecurse, read, readText, remove;
 import std.json : parseJSON;
 import std.path : buildPath;
-import std.string : strip;
+import std.string : splitLines, strip;
 
+import 公共.版本 : 版本号;
+import 前端.语法.语法树JSON : 语法树JSON格式, 语法树JSON版本;
 import 测试.支持;
 import 测试.格式校验 : ELF检查结果, ELF机器类型, ELF权限, ELF程序头类型,
     PE机器类型, MachO常量, 校验ELF, 校验PE, 校验MachO;
+
+/// 读取一致性快照样本清单，忽略空行。
+private string[] 快照样本名()
+{
+    const 路径 = buildPath(项目根, "测试", "一致性", "样本.txt");
+    if (!路径.exists)
+        throw new Exception("找不到快照样本清单：" ~ 路径);
+    string[] 名称;
+    foreach (行; readText(路径).splitLines())
+    {
+        auto 名 = 行.strip;
+        if (名.length > 0)
+            名称 ~= 名;
+    }
+    return 名称;
+}
 
 private bool 动态槽均在可写段(const ref ELF检查结果 检查)
 {
@@ -546,13 +564,23 @@ void 测试命令行()
         断言(false, "命令行：嵌套语句组应逐条收集类型诊断");
     }
 
-    foreach (名; ["语法总览", "英文", "日文"])
+    auto 样本 = 快照样本名();
+    断言(样本.length > 0, "一致性：快照样本清单应至少包含一个样本");
+    foreach (名; 样本)
     {
         const 源 = buildPath(项目根, "示例", 名 ~ ".雅");
         const 快照 = buildPath(项目根, "测试", "一致性", "快照", 名 ~ ".json");
         const 实际 = 执行([雅言, "语法树", 源]);
         const 期望 = readText(快照);
-        断言(实际.码 == 0 && 实际.输出.strip == 期望.strip, "一致性：" ~ 名 ~ " 的 AST 应与快照一致");
+        const 实际文本 = 实际.输出.strip;
+        const 期望文本 = 期望.strip;
+        断言(实际.码 == 0 && 实际文本 == 期望文本,
+            "一致性：" ~ 名 ~ " 的 AST 应与快照一致；如语法有意演进，请运行“dub run --config=更新快照”更新并审查差异");
+        const 格式片段 = `"格式":"` ~ 语法树JSON格式 ~ `"`;
+        const 版本片段 = `"版本":"` ~ 语法树JSON版本 ~ `"`;
+        断言(实际.码 == 0 && 实际文本.canFind(格式片段) && 实际文本.canFind(版本片段) &&
+            实际文本.canFind(`"根":`) && 语法树JSON版本 == 版本号,
+            "一致性：" ~ 名 ~ " 的语法树输出应为带“格式”、“版本”与“根”的文档信封；请运行“dub run --config=更新快照”更新快照");
     }
 
     const 默认源 = 写源("默认输出", `输出“默认”。` ~ "\n");

@@ -3,9 +3,14 @@ module 前端.语法.语法树JSON;
 import std.array : appender, Appender;
 import std.format : format;
 
+import 公共.版本 : 版本号;
 import 公共.JSON : 写JSON字符串;
 import 语言.节点访问者 : 节点访问者, 接受;
 import 语言.语法树;
+
+/// 语法树 JSON 文档信封的格式标识与当前版本。
+immutable string 语法树JSON格式 = "雅言语法树";
+immutable string 语法树JSON版本 = 版本号;
 
 private void 字段名(ref Appender!string b, ref bool 首, string 名)
 {
@@ -464,10 +469,19 @@ private class JSON序列化器 : 节点访问者
     }
 }
 
-/// 输出规范化的语法树 JSON。同一程序在各语言变式下应得到完全相同的文本。
+/// 输出规范化的语法树 JSON 文档信封。同一程序在各语言变式下应得到完全相同的文本。
+/// 顶层固定写出格式标识、版本与根节点，根节点保留节点自身的字段序列化。
 string 转JSON(ref 节点 根)
 {
     auto 访问者 = new JSON序列化器;
     接受(根, 访问者);
-    return 访问者.缓冲.data;
+    auto 文档 = appender!string;
+    文档.put(`{"格式":`);
+    写JSON字符串(文档, 语法树JSON格式);
+    文档.put(`,"版本":`);
+    写JSON字符串(文档, 语法树JSON版本);
+    文档.put(`,"根":`);
+    文档.put(访问者.缓冲.data);
+    文档.put("}");
+    return 文档.data;
 }

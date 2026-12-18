@@ -2,8 +2,13 @@ module 测试.套件.内存与类型;
 
 import std.algorithm : canFind;
 import std.array : join;
+import std.json : JSONType, parseJSON;
 import std.path : buildPath;
+import std.traits : EnumMembers;
 
+import 公共.版本 : 版本号;
+import 前端.语法.语法树JSON : 语法树JSON格式, 语法树JSON版本;
+import 语言.语法树 : 节点类, 节点类别表, 类名, 校验节点类别表;
 import 测试.支持;
 
 void 测试内存与类型()
@@ -44,6 +49,60 @@ void 测试内存与类型()
     auto 语法输出 = 执行([雅言, "语法树", 源]);
     断言(语法输出.码 == 0 && 语法输出.输出.canFind(`"类别":"程序"`),
          "语法树：只执行语法分析，不执行类型检查");
+
+    bool 类别表已校验;
+    try
+    {
+        校验节点类别表();
+        类别表已校验 = true;
+    }
+    catch (Exception)
+    {
+        类别表已校验 = false;
+    }
+    断言(类别表已校验, "语法树：节点类别表应通过完整性校验");
+
+    bool[string] 类别名;
+    bool 全部映射 = 节点类别表.length > 0;
+    foreach (类别; EnumMembers!节点类)
+    {
+        auto 名 = 类名(类别);
+        if (名.length == 0 || 名 in 类别名)
+            全部映射 = false;
+        类别名[名] = true;
+    }
+    bool 表名一致 = true;
+    foreach (项; 节点类别表)
+    {
+        if (类名(项.类) != 项.名)
+            表名一致 = false;
+    }
+    断言(全部映射 && 表名一致 && 类别名.length == 节点类别表.length &&
+        节点类别表.length == EnumMembers!节点类.length &&
+        类名(节点类.程序) == "程序" && 类名(节点类.细化校验) == "细化校验",
+        "语法树：类名应对全部节点类别逐项给出唯一名称");
+
+    const 信封源 = 写源("语法树信封", `输出“甲”。` ~ "\n");
+    auto 信封输出 = 执行([雅言, "语法树", 信封源]);
+    bool 信封正确;
+    if (信封输出.码 == 0)
+    {
+        try
+        {
+            auto 对象 = parseJSON(信封输出.输出);
+            信封正确 = 语法树JSON格式 == "雅言语法树" &&
+                语法树JSON版本 == 版本号 &&
+                对象["格式"].get!string == 语法树JSON格式 &&
+                对象["版本"].get!string == 版本号 &&
+                对象["根"].type == JSONType.object &&
+                对象["根"]["类别"].get!string == "程序";
+        }
+        catch (Exception)
+        {
+            信封正确 = false;
+        }
+    }
+    断言(信封正确, "语法树：JSON 顶层应包含格式、版本与根节点");
     验证逗号输出("类型名",
         `甲（数值）为二。
 乙（文本）为“雅言”。
